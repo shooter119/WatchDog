@@ -20,7 +20,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
   let offset = 0;
   let limit = 20;
   let current = null;
-  let activeSectionId = 'kind:siteOverview';
+  let activeSectionId = 'kind:tacticalBrief';
   let dirty = false;
 
   let navSeq = 0;
@@ -267,13 +267,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
       onSetDirty: setDirty,
       onSelectSection: async (nextSectionId) => {
         if (nextSectionId === activeSectionId) return;
-        const nextModule = nextSectionId.startsWith('module:') ? nextSectionId.slice(7) : null;
-        const currModule = activeSectionId.startsWith('module:') ? activeSectionId.slice(7) : null;
-        const switchingModule = nextModule !== currModule
-          || (nextSectionId.startsWith('kind:') && !activeSectionId.startsWith('kind:'))
-          || getModuleOfSection(nextSectionId) !== getModuleOfSection(activeSectionId);
-
-        if (switchingModule && !(await canLeave())) return;
+        if (!(await canLeave())) return;
         activeSectionId = nextSectionId;
         mountEditor();
       },
@@ -289,19 +283,11 @@ export function createSitesView({ getMember, onDirtyChange }) {
     });
   }
 
-  function getModuleOfSection(secId) {
-    if (secId === 'module:maps') return 'maps';
-    if (secId === 'module:plans') return 'plans';
-    if (secId === 'kind:warehouseStock' || secId === 'kind:storageTank') return 'hazards';
-    if (secId === 'kind:contact') return 'organization';
-    return 'cards';
-  }
-
   async function activateSites() {
     panoFocusMode = false;
     if (view === 'detail' && current?.site?.id) {
       if (activeSectionId === 'module:maps') {
-        activeSectionId = 'kind:siteOverview';
+        activeSectionId = 'kind:tacticalBrief';
       }
       mountEditor();
       return;
@@ -334,7 +320,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
     offset = 0;
     limit = 20;
     current = null;
-    activeSectionId = 'kind:siteOverview';
+    activeSectionId = 'kind:tacticalBrief';
     setDirty(false);
     clearAllLocalDrafts();
     $('site-manager')?.replaceChildren();

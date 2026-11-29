@@ -317,6 +317,55 @@ test('前端 ES 模块纯函数：出处保留、地图互斥、危化品无兜�
   assert.ok(highriseIds.includes('kind:siteOverview'), '已录入的旧版分项必须防丢保留在大纲中');
   assert.ok(highriseIds.includes('legacy:hazards'), '无 kind 历史条目必须兜底可见便于清理');
 
+  // 1d. Draft save & publish payload builders must strictly match backend key-site-content & publish contract
+  const keySiteContent = require('../src/key-site-content');
+  const draftPayload = sitesModel.buildDraftSavePayload({
+    currentContent: {
+      maps: [{ title: '总平面图', body: '', fields: {}, sources: [] }],
+      plans: [{ title: '初期处置预案', body: '先断电后灭火', fields: {}, sources: [] }],
+      cards: [{ kind: 'tacticalBrief', title: '旧战术速览', body: '', fields: { fatalHazards: '旧风险' }, sources: [] }],
+      organization: [{ kind: 'contact', title: '值班长', body: '', fields: { contact: '张三', phone: '13800000000' }, sources: [] }],
+      hazards: [],
+      strayUnknownModule: [{ title: '应被自动剔除的非法模块' }],
+    },
+    activeModule: 'cards',
+    records: [
+      {
+        kind: 'tacticalBrief',
+        title: '火场战术速览',
+        body: '',
+        fields: { fatalHazards: '屋顶光伏板带电', dutyPhone: '010-11900000' },
+        originalSources: [],
+        removed: false,
+        isBlankTemplate: false,
+      },
+    ],
+    revision: 4,
+  });
+  assert.equal(draftPayload.revision, 4);
+  assert.deepEqual(Object.keys(draftPayload.content).sort(), [...keySiteContent.MODULES].sort());
+  const validatedContent = keySiteContent.content(draftPayload.content);
+  assert.equal(validatedContent.cards.length, 1);
+  assert.equal(validatedContent.cards[0].fields.fatalHazards, '屋顶光伏板带电');
+  assert.equal(validatedContent.maps.length, 1, '保存 cards 模块时必须保留 maps 等其他模块已有草稿');
+  assert.equal(validatedContent.plans[0].body, '先断电后灭火');
+  assert.equal(validatedContent.organization[0].fields.contact, '张三');
+
+  const publishPayload = sitesModel.buildPublishPayload({
+    revision: 5,
+    profileRevision: 2,
+    confirmPlatformSharing: true,
+  });
+  assert.deepEqual(publishPayload, {
+    revision: 5,
+    profileRevision: 2,
+    confirmPlatformSharing: true,
+  });
+
+  const editorJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'editor.js'), 'utf8');
+  assert.match(editorJs, /buildDraftSavePayload\(/, 'editor.js 保存草稿必须使用 buildDraftSavePayload 构造 content 对象');
+  assert.match(editorJs, /buildPublishPayload\(/, 'editor.js 发布必须使用 buildPublishPayload 携带 profileRevision 与 confirmPlatformSharing');
+
   // 2. Maps module enforces mutual exclusion (selectedPanos wins over flatMap) & preserves plans body
   const serializedMaps = sitesModel.serializeModuleEntries('maps', [
     {

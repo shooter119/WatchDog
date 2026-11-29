@@ -6,7 +6,9 @@ import { toast } from '../../ui/toast.js';
 import { createAttachmentsPanel } from './attachments.js';
 import { openSiteHistoryModal } from './history.js';
 import {
+  buildDraftSavePayload,
   buildOutlineGroups,
+  buildPublishPayload,
   countOutlineSection,
   getFieldLabel,
   getFieldsForRecord,
@@ -603,16 +605,19 @@ export function renderSiteEditorView({
   }
 
   async function saveDraftAction({ reload = true } = {}) {
-    const entries = serializeModuleEntries(activeModule, allModuleRecords);
+    const payload = buildDraftSavePayload({
+      currentContent: content,
+      activeModule,
+      records: allModuleRecords,
+      revision: draft.revision,
+    });
     const { data } = await apiRequest(`/key-sites/${encodePath(site.id)}/draft`, {
       method: 'PUT',
-      body: {
-        revision: draft.revision,
-        module: activeModule,
-        entries,
-      },
+      body: payload,
     });
-    const nextRevision = data.draft?.revision ?? draft.revision + 1;
+    const nextRevision = data?.revision ?? data?.draft?.revision ?? draft.revision + 1;
+    draft.revision = nextRevision;
+    draft.content = data?.content || payload.content;
     clearLocalDraft(site.id, activeModule);
     setLocalDirty(false);
     updateStickyStatus();
@@ -658,7 +663,7 @@ export function renderSiteEditorView({
     if (isDirty) {
       const saveFirst = await confirmDialog({
         title: '发布前先保存当前修改',
-        message: '您当前有未保存的编辑。是否先保存草稿并立即发布到 App 端？',
+        message: '您当前有未保存的编辑。确认先保存草稿并将资料正式发布（向全平台已认证有效成员共享）吗？',
         confirmText: '保存并发布',
       });
       if (!saveFirst) return;
@@ -671,7 +676,7 @@ export function renderSiteEditorView({
     } else {
       const ok = await confirmDialog({
         title: '发布重点单位资料到 App',
-        message: `确认将「${site.name}」的当前草稿正式发布到移动端吗？发布后将生成新版本并记录审计日志。`,
+        message: `确认将「${site.name}」的当前草稿正式发布到移动端吗？发布后将向全平台已认证有效成员共享并记录审计日志。`,
         confirmText: '确认发布',
       });
       if (!ok) return;
@@ -680,7 +685,11 @@ export function renderSiteEditorView({
     try {
       const { data } = await apiRequest(`/key-sites/${encodePath(site.id)}/publish`, {
         method: 'POST',
-        body: { revision: targetRevision },
+        body: buildPublishPayload({
+          revision: targetRevision,
+          profileRevision: site.revision,
+          confirmPlatformSharing: true,
+        }),
       });
       toast.success(`已正式发布 v${data.version ?? ''} 到 App`);
       await onReloadSite(site.id, activeOutline.id);

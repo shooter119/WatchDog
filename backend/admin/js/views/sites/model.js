@@ -8,6 +8,8 @@ export const REPEATABLE_KINDS = new Set([
   'storageLogistics',
 ]);
 
+export const CONTENT_MODULES = ['maps', 'plans', 'cards', 'organization', 'hazards'];
+
 export const MODULE_META = {
   cards: { key: 'cards', label: '作战信息卡', group: '火场实战档案' },
   hazards: { key: 'hazards', label: '危险品与仓储', group: '火场实战档案' },
@@ -297,4 +299,38 @@ export function serializeModuleEntries(module, records) {
     output.push(entry);
   }
   return output;
+}
+
+/**
+ * 构造 PUT /api/admin/key-sites/:id/draft 请求体：
+ * 仅保留后端允许的 5 个标准资料模块键，用当前编辑模块的最新序列化条目覆盖对应模块，
+ * 同时完整保留其余 4 个模块已有草稿内容，防止报「资料模块无效」或误清空其他模块。
+ */
+export function buildDraftSavePayload({ currentContent, activeModule, records, revision }) {
+  const source = currentContent && typeof currentContent === 'object' && !Array.isArray(currentContent)
+    ? currentContent
+    : {};
+  const nextContent = {};
+  for (const mod of CONTENT_MODULES) {
+    nextContent[mod] = Array.isArray(source[mod]) ? source[mod] : [];
+  }
+  if (CONTENT_MODULES.includes(activeModule)) {
+    nextContent[activeModule] = serializeModuleEntries(activeModule, records);
+  }
+  return {
+    revision,
+    content: nextContent,
+  };
+}
+
+/**
+ * 构造 POST /api/admin/key-sites/:id/publish 请求体，
+ * 对齐后端 publish() 必填的 revision、profileRevision 与 confirmPlatformSharing 字段。
+ */
+export function buildPublishPayload({ revision, profileRevision, confirmPlatformSharing = true }) {
+  return {
+    revision,
+    profileRevision,
+    confirmPlatformSharing: Boolean(confirmPlatformSharing),
+  };
 }
