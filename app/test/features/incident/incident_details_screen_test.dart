@@ -377,9 +377,15 @@ void main() {
       // 2. 与主标题完全一致的事件摘要自动去重
       expect(find.text('事件摘要'), findsNothing);
 
-      // 3. ISO-8601 接警时间已清洗为可读格式
-      expect(find.text('2026-11-24T21:19:40+08:00'), findsNothing);
-      expect(find.text('2026-11-24 21:19:40'), findsOneWidget);
+      // 3. ISO-8601 接警时间已清洗为当前本地时区的可读格式
+      const rawReceivedAt = '2026-11-24T21:19:40+08:00';
+      final expectedLocal = DateTime.parse(rawReceivedAt).toLocal();
+      String two(int v) => v.toString().padLeft(2, '0');
+      final expectedReceivedAt =
+          '${expectedLocal.year}-${two(expectedLocal.month)}-${two(expectedLocal.day)} '
+          '${two(expectedLocal.hour)}:${two(expectedLocal.minute)}:${two(expectedLocal.second)}';
+      expect(find.text(rawReceivedAt), findsNothing);
+      expect(find.text(expectedReceivedAt), findsOneWidget);
 
       // 4. 联系人 role 与 name 同值去重
       expect(find.text('报警人 · 报警人'), findsNothing);
