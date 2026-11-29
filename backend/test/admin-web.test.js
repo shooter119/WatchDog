@@ -297,6 +297,26 @@ test('前端 ES 模块纯函数：出处保留、地图互斥、危化品无兜�
   assert.deepEqual(serializedCards[0].sources, [{ attachmentId: 'att-pdf-1', page: 2, paragraph: '第 2 页' }]);
   assert.deepEqual(serializedCards[0].fields, { address: '示例大道 1 号' });
 
+  // 1b. Empty shell entries (0 fields, 0 body, 0 sources) are always stripped even if title was edited
+  const strippedEmpty = sitesModel.serializeModuleEntries('cards', [
+    { kind: 'siteOverview', title: '被误触的空壳标题', body: '  ', fields: { dutyPhone: '   ' }, originalSources: [], removed: false, isBlankTemplate: false },
+  ]);
+  assert.equal(strippedEmpty.length, 0);
+
+  // 1c. Dynamic 4+1 outline groups switch by site_type and preserve legacy/other filled kinds
+  const schemaJson = JSON.parse(fs.readFileSync(path.join(adminDir, 'key-site-schema.json'), 'utf8'));
+  const highriseGroups = sitesModel.buildOutlineGroups(
+    '高层建筑/商业综合体',
+    { cards: [{ kind: 'siteOverview', title: '旧概况', fields: { dutyPhone: '000-119' } }], hazards: [{ title: '未分类旧危化品', fields: { location: '东仓' } }] },
+    schemaJson,
+  );
+  const highriseIds = highriseGroups.flatMap(g => g.items.map(i => i.id));
+  assert.ok(highriseIds.includes('kind:tacticalBrief'));
+  assert.ok(highriseIds.includes('kind:buildingVertical'));
+  assert.ok(!highriseIds.includes('kind:storageTank'));
+  assert.ok(highriseIds.includes('kind:siteOverview'), '已录入的旧版分项必须防丢保留在大纲中');
+  assert.ok(highriseIds.includes('legacy:hazards'), '无 kind 历史条目必须兜底可见便于清理');
+
   // 2. Maps module enforces mutual exclusion (selectedPanos wins over flatMap) & preserves plans body
   const serializedMaps = sitesModel.serializeModuleEntries('maps', [
     {

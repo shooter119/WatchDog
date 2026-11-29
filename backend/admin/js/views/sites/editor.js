@@ -6,12 +6,12 @@ import { toast } from '../../ui/toast.js';
 import { createAttachmentsPanel } from './attachments.js';
 import { openSiteHistoryModal } from './history.js';
 import {
+  buildOutlineGroups,
   countOutlineSection,
   getFieldLabel,
   getFieldsForRecord,
+  isKindRepeatable,
   MODULE_META,
-  OUTLINE_GROUPS,
-  REPEATABLE_KINDS,
   sanitizeSiteProfilePayload,
   serializeModuleEntries,
 } from './model.js';
@@ -33,8 +33,9 @@ export function renderSiteEditorView({
   const draft = current.draft || { revision: 0, content: {} };
   const content = draft.content && typeof draft.content === 'object' ? draft.content : {};
 
+  const outlineGroups = buildOutlineGroups(site.site_type, content, schema);
   let activeOutline = null;
-  for (const grp of OUTLINE_GROUPS) {
+  for (const grp of outlineGroups) {
     const found = grp.items.find((it) => it.id === activeSectionId);
     if (found) {
       activeOutline = found;
@@ -42,11 +43,12 @@ export function renderSiteEditorView({
     }
   }
   if (!activeOutline) {
-    activeOutline = OUTLINE_GROUPS[0].items[0];
+    activeOutline = outlineGroups[0].items[0];
   }
 
   const activeModule = activeOutline.module;
   const activeKind = activeOutline.kind;
+  const isLegacyOnly = Boolean(activeOutline.legacyOnly);
   const moduleEntries = Array.isArray(content[activeModule]) ? content[activeModule] : [];
 
   let attachmentsPanel = null;
@@ -91,7 +93,7 @@ export function renderSiteEditorView({
   let allModuleRecords = buildRecordModels(moduleEntries);
 
   // Ensure singleton kind has a blank editable template if none exists yet
-  if (activeKind && !REPEATABLE_KINDS.has(activeKind)) {
+  if (activeKind && !isKindRepeatable(activeKind, schema)) {
     const exists = allModuleRecords.some((r) => !r.removed && r.kind === activeKind);
     if (!exists) {
       allModuleRecords.push({
@@ -204,11 +206,11 @@ export function renderSiteEditorView({
     ),
   );
 
-  // Left 9-Section Outline
+  // Left Dynamic Tactical Outline
   const outlineEl = el(
     'aside',
-    { className: 'section-outline', 'aria-label': '九大分项大纲导航' },
-    ...OUTLINE_GROUPS.map((group) => el(
+    { className: 'section-outline', 'aria-label': '实战分项大纲导航' },
+    ...outlineGroups.map((group) => el(
       'div',
       { className: 'outline-group' },
       el('div', { className: 'outline-group-label' }, group.label),
@@ -269,6 +271,7 @@ export function renderSiteEditorView({
   function getVisibleRecords() {
     return allModuleRecords.filter((rec) => {
       if (rec.removed) return false;
+      if (isLegacyOnly) return !rec.kind;
       if (activeKind) return rec.kind === activeKind;
       return true;
     });
@@ -388,7 +391,7 @@ export function renderSiteEditorView({
 
   function renderRecordCard(rec, index) {
     const fieldKeys = getFieldsForRecord(schema, activeModule, rec.kind);
-    const isRepeatable = !rec.kind || REPEATABLE_KINDS.has(rec.kind);
+    const isRepeatable = !rec.kind || isKindRepeatable(rec.kind, schema) || Boolean(schema?.kinds?.[rec.kind]?.legacy);
     const summaryTitleEl = el('strong', null, rec.title || `${activeOutline.label} #${index + 1}`);
 
     const titleInput = el('input', {
@@ -407,7 +410,15 @@ export function renderSiteEditorView({
 
     const fieldNodes = fieldKeys.map((fk) => {
       const label = getFieldLabel(schema, fk);
-      const isLong = ['notes', 'processFlow', 'specialWarnings', 'useAndZones', 'responsibilities', 'response', 'risk', 'fixedFireFacilities', 'extinguishingAgents'].includes(fk);
+      const isLong = [
+        'notes', 'processFlow', 'specialWarnings', 'useAndZones', 'responsibilities', 'response',
+        'risk', 'fixedFireFacilities', 'extinguishingAgents', 'fatalHazards', 'extinguishingTaboo',
+        'powerShutoff', 'gasAndValveShutoff', 'mainEntrance', 'vehicleLimits', 'aerialOperationSide',
+        'siameseConnections', 'firePool', 'fixedSystems', 'onsiteAgents', 'escapeRoutes',
+        'coolingAndFoam', 'dikeAndDrain', 'containment', 'undergroundFloors', 'fireElevators',
+        'vulnerableGroups', 'evacuationExits', 'loadBearingStructure', 'fireCompartment',
+        'attackRoute', 'protectionRequirements', 'municipalHydrants', 'onsiteHydrants', 'naturalWater',
+      ].includes(fk);
       const ctrl = isLong
         ? el('textarea', {
           className: 'textarea-control',
@@ -531,12 +542,12 @@ export function renderSiteEditorView({
     } else {
       recordsContainer.replaceChildren(...visible.map((rec, i) => renderRecordCard(rec, i)));
     }
-    if (addBtn && activeKind && !REPEATABLE_KINDS.has(activeKind)) {
+    if (addBtn && activeKind && !isKindRepeatable(activeKind, schema)) {
       addBtn.disabled = visible.length > 0;
     }
   }
 
-  const canAdd = !activeKind || REPEATABLE_KINDS.has(activeKind);
+  const canAdd = (!activeKind && !isLegacyOnly) || isKindRepeatable(activeKind, schema);
   if (canAdd) {
     addBtn = el('button', {
       type: 'button',

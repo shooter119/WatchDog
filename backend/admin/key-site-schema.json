@@ -1,28 +1,28 @@
 {
-  "version": 1,
-  "name": "重点单位基本情况标准",
+  "version": 2,
+  "name": "重点单位火场实战档案标准",
   "fieldLabels": {
     "capturedAt": "拍摄日期",
     "versionLabel": "地图版本",
     "area": "区域",
     "scope": "适用范围",
-    "risk": "风险",
+    "risk": "主要风险",
     "keyLocations": "重点部位",
     "access": "通行条件",
     "water": "水源",
-    "response": "处置信息",
+    "response": "处置要点",
     "parent": "上级组织或岗位",
-    "position": "岗位",
+    "position": "作战角色/岗位",
     "contact": "联系人",
     "phone": "联系方式",
-    "responsibilities": "岗位职责",
-    "location": "存放位置",
+    "responsibilities": "能配合做什么/职责",
+    "location": "所在位置",
     "quantity": "实际储量（含单位）",
     "storage": "存放条件",
     "notes": "补充说明",
     "registeredName": "单位名称",
     "registeredAddress": "单位地址",
-    "dutyPhone": "单位值班电话",
+    "dutyPhone": "24h消控/值班电话",
     "totalStaff": "人员总数",
     "dayStaff": "白班人数",
     "nightStaff": "夜班人数",
@@ -30,19 +30,19 @@
     "siteArea": "占地面积（含单位）",
     "buildingArea": "建筑面积（含单位）",
     "useAndZones": "主要使用性质及功能分区",
-    "eastNeighbor": "东侧毗邻企业",
-    "southNeighbor": "南侧毗邻企业",
-    "westNeighbor": "西侧毗邻企业",
-    "northNeighbor": "北侧毗邻企业",
+    "eastNeighbor": "东侧毗邻",
+    "southNeighbor": "南侧毗邻",
+    "westNeighbor": "西侧毗邻",
+    "northNeighbor": "北侧毗邻",
     "noParkingRoads": "不可停靠道路",
     "chemicals": "涉及危化品名称",
     "dangerousProcess": "危险工艺",
     "fixedFireFacilities": "固定消防设施",
     "fireResistance": "耐火等级",
     "floorsAndHeight": "层数及高度（含单位）",
-    "warehouseName": "仓库名称",
-    "composition": "主要成分",
-    "storageForm": "储存形式",
+    "warehouseName": "仓库/区域名称",
+    "composition": "主要成分/货物",
+    "storageForm": "储存/堆放形式",
     "packageCapacity": "单位包装储量（含单位）",
     "tankNumber": "储罐编号",
     "tankForm": "储罐形式",
@@ -56,7 +56,7 @@
     "insulation": "保温情况",
     "designVolume": "储罐容积（m³，非实际储量）",
     "controlRoomCount": "中央控制室数量",
-    "controlRoomLocation": "中央控制室位置",
+    "controlRoomLocation": "消防控制室位置",
     "pumpRoomLocation": "消防水泵房位置",
     "poolCount": "消防水池数量",
     "poolLocation": "消防水池位置",
@@ -67,14 +67,134 @@
     "highPressureSystem": "稳高压系统",
     "sprinklerSystem": "自动喷水系统",
     "emergencyBroadcast": "应急广播系统",
-    "onsiteHydrants": "单位内消火栓数量及分布",
-    "municipalHydrants": "周边市政消火栓数量及分布",
+    "onsiteHydrants": "院内消火栓数量及分布",
+    "municipalHydrants": "周边市政消火栓位置及距离",
     "firePumps": "消防泵及稳压泵参数",
-    "escapeRoutes": "应急避险通道数量及位置",
-    "extinguishingAgents": "灭火药剂及器材储备",
-    "processFlow": "工艺流程",
+    "escapeRoutes": "应急避险与集结区",
+    "extinguishingAgents": "自备灭火药剂及器材",
+    "processFlow": "工艺流程与泄压放空",
     "specialWarnings": "重点提示",
-    "confidentiality": "涉密或未提供内容说明"
+    "confidentiality": "涉密或未提供内容说明",
+    "fatalHazards": "致命风险红线（遇水爆/光伏/坍塌/高毒等）",
+    "extinguishingTaboo": "禁用灭火剂/禁忌事项",
+    "recommendedAgents": "推荐灭火剂",
+    "powerShutoff": "总断电/配电室及光伏储能位置",
+    "gasAndValveShutoff": "燃气/危源紧急切断阀位置",
+    "staffOverview": "在场人数（昼/夜）",
+    "buildingSummary": "建筑概况速览（耐火/层高/面积）",
+    "mainEntrance": "主/备消防车入口（门宽/限高/门禁）",
+    "vehicleLimits": "院内通行与顶板承重限制",
+    "aerialOperationSide": "登高作业面位置与净空",
+    "siameseConnections": "水泵接合器位置及对应系统",
+    "firePool": "消防水池容量、取水口及补水",
+    "fixedSystems": "报警/喷淋/防排烟/气体灭火概况",
+    "pumpParams": "消防泵流量扬程及启泵方式",
+    "onsiteAgents": "自备灭火药剂与微型消防站",
+    "esdLocation": "紧急停车/切断阀位置（ESD）",
+    "operatingParams": "操作温度与压力",
+    "coolingAndFoam": "固定冷却与泡沫接口位置",
+    "dikeAndDrain": "防火堤容积与排污阀",
+    "fireHazardClass": "火灾危险性类别（甲乙丙丁戊）",
+    "containment": "围堰与防泄漏措施",
+    "undergroundFloors": "地下层数及各层用途",
+    "refugeFloors": "避难层楼层与位置",
+    "fireElevators": "消防电梯数量、位置及迫降方式",
+    "smokeStairs": "防烟楼梯间及是否通屋顶",
+    "exteriorInsulation": "外墙保温材料类型（A/B1/B2）",
+    "atriumFloors": "中庭/竖向开口楼层",
+    "attackRoute": "进攻路线与破拆点",
+    "vulnerableGroups": "特殊受困群体楼层分布（ICU/老人/幼儿/宿舍）",
+    "nightLockStatus": "夜间门禁/防盗窗/反锁情况",
+    "evacuationExits": "安全出口与疏散通道分布",
+    "assemblyPoint": "室外安全集结点",
+    "loadBearingStructure": "承重结构与屋面材质（钢结构/彩钢板）",
+    "fireCompartment": "防火分区与防火卷帘",
+    "rackHeightAndAisle": "货架高度与通道宽度",
+    "smokeVents": "排烟窗/天窗与破拆位置",
+    "specialRiskType": "特种风险（粉尘/锂电充电/喷漆/液氨等）",
+    "protectionRequirements": "特殊保护要求（防污损/水渍/精密设备）"
+  },
+  "displayLabels": {
+    "quantity": "实际储量",
+    "siteArea": "占地面积",
+    "buildingArea": "建筑面积",
+    "floorsAndHeight": "层数高度",
+    "packageCapacity": "单件包装",
+    "diameterAndHeight": "直径高度",
+    "designPressure": "设计压力",
+    "designTemperature": "设计温度",
+    "designVolume": "设计容积",
+    "poolCapacity": "水池容量",
+    "fatalHazards": "致命风险红线",
+    "extinguishingTaboo": "禁用灭火剂",
+    "powerShutoff": "断电/光伏位置",
+    "gasAndValveShutoff": "断气/切断阀",
+    "staffOverview": "昼夜人数",
+    "buildingSummary": "建筑速览",
+    "mainEntrance": "消防车入口",
+    "vehicleLimits": "通行/承重限制",
+    "aerialOperationSide": "登高作业面",
+    "siameseConnections": "水泵接合器",
+    "firePool": "水池与取水口",
+    "fixedSystems": "固定灭火/排烟",
+    "pumpParams": "水泵参数",
+    "onsiteAgents": "自备药剂/微站",
+    "esdLocation": "紧急切断(ESD)",
+    "coolingAndFoam": "冷却/泡沫接口",
+    "fireHazardClass": "火灾危险性",
+    "exteriorInsulation": "外墙保温材料",
+    "vulnerableGroups": "特殊受困群体",
+    "nightLockStatus": "夜间门禁/防盗窗",
+    "loadBearingStructure": "承重/屋面结构",
+    "specialRiskType": "特种风险",
+    "protectionRequirements": "特殊保护要求",
+    "responsibilities": "实战职责",
+    "dutyPhone": "24h值班电话",
+    "controlRoomLocation": "消控室位置",
+    "pumpRoomLocation": "水泵房位置",
+    "onsiteHydrants": "院内消火栓",
+    "municipalHydrants": "市政消火栓",
+    "naturalWater": "天然水源",
+    "escapeRoutes": "避险/集结区",
+    "extinguishingAgents": "自备药剂器材",
+    "confidentiality": "涉密/未提供说明"
+  },
+  "siteTemplates": {
+    "chemical": {
+      "label": "化工/易燃易爆",
+      "description": "石油化工、危化品生产储存、油库、燃气/加气站等",
+      "keywords": ["化工", "石化", "危化", "油库", "燃气", "加油", "气站", "炼油", "烟花", "炸药"],
+      "commonKinds": ["tacticalBrief", "accessAndSurroundings", "waterAndFireSystem", "contact"],
+      "specificKinds": ["productionUnit", "storageTank", "warehouseStock"]
+    },
+    "highrise_commercial": {
+      "label": "高层建筑/商业综合体",
+      "description": "高层写字楼、超高层、大型商场、城市综合体等",
+      "keywords": ["高层", "综合体", "商场", "商业", "写字楼", "超高层", "购物中心", "大厦"],
+      "commonKinds": ["tacticalBrief", "accessAndSurroundings", "waterAndFireSystem", "contact"],
+      "specificKinds": ["buildingVertical", "keyHazardArea"]
+    },
+    "public_assembly": {
+      "label": "人员密集场所",
+      "description": "医院、学校、养老院、酒店宾馆、影院、公共娱乐场所等",
+      "keywords": ["医院", "学校", "酒店", "宾馆", "养老", "幼儿园", "托育", "影院", "娱乐", "人员密集", "体育馆", "车站"],
+      "commonKinds": ["tacticalBrief", "accessAndSurroundings", "waterAndFireSystem", "contact"],
+      "specificKinds": ["occupantProfile", "keyHazardArea"]
+    },
+    "industrial_warehouse": {
+      "label": "工业厂房/物流仓储",
+      "description": "大跨度钢结构厂房、物流园、冷库、劳动密集型加工企业等",
+      "keywords": ["厂房", "工业", "仓储", "物流", "仓库", "制造", "加工", "冷库", "园区"],
+      "commonKinds": ["tacticalBrief", "accessAndSurroundings", "waterAndFireSystem", "contact"],
+      "specificKinds": ["plantStructure", "storageLogistics"]
+    },
+    "general": {
+      "label": "其他重点单位",
+      "description": "文保古建、重要机关、精密机房、地下空间及其他重点单位",
+      "keywords": [],
+      "commonKinds": ["tacticalBrief", "accessAndSurroundings", "waterAndFireSystem", "contact"],
+      "specificKinds": ["generalProfile", "keyHazardArea"]
+    }
   },
   "legacyFields": {
     "maps": [
@@ -108,9 +228,242 @@
     ]
   },
   "kinds": {
+    "tacticalBrief": {
+      "module": "cards",
+      "label": "作战速览与红线",
+      "repeatable": false,
+      "fields": [
+        "fatalHazards",
+        "extinguishingTaboo",
+        "recommendedAgents",
+        "dutyPhone",
+        "powerShutoff",
+        "gasAndValveShutoff",
+        "staffOverview",
+        "buildingSummary",
+        "notes"
+      ],
+      "help": "出警黄金 60 秒必看：致命风险红线与禁用灭火剂将直接置顶显示在 App 单位首屏。"
+    },
+    "accessAndSurroundings": {
+      "module": "cards",
+      "label": "进场路线与毗邻",
+      "repeatable": false,
+      "fields": [
+        "mainEntrance",
+        "vehicleLimits",
+        "aerialOperationSide",
+        "eastNeighbor",
+        "southNeighbor",
+        "westNeighbor",
+        "northNeighbor",
+        "notes"
+      ],
+      "help": "明确消防车入口限高/门禁、地下车库顶板承重限制、登高作业面及四向毗邻情况。"
+    },
+    "waterAndFireSystem": {
+      "module": "cards",
+      "label": "供水与固定设施",
+      "repeatable": false,
+      "fields": [
+        "controlRoomLocation",
+        "pumpRoomLocation",
+        "siameseConnections",
+        "municipalHydrants",
+        "onsiteHydrants",
+        "firePool",
+        "naturalWater",
+        "fixedSystems",
+        "pumpParams",
+        "onsiteAgents",
+        "escapeRoutes",
+        "notes"
+      ],
+      "help": "重点标注水泵接合器具体位置与对应系统、消控室/水泵房入口、水池取水口及最近市政消火栓。"
+    },
+    "buildingVertical": {
+      "module": "cards",
+      "label": "竖向结构与疏散",
+      "repeatable": false,
+      "fields": [
+        "floorsAndHeight",
+        "undergroundFloors",
+        "refugeFloors",
+        "fireElevators",
+        "smokeStairs",
+        "exteriorInsulation",
+        "atriumFloors",
+        "notes"
+      ],
+      "help": "面向高层与商业综合体：重点明确避难层、消防电梯位置及迫降方式、外墙保温材料类型与中庭贯通楼层。"
+    },
+    "occupantProfile": {
+      "module": "cards",
+      "label": "人员分布与特殊群体",
+      "repeatable": false,
+      "fields": [
+        "staffOverview",
+        "vulnerableGroups",
+        "nightLockStatus",
+        "evacuationExits",
+        "assemblyPoint",
+        "notes"
+      ],
+      "help": "面向医院/学校/酒店/养老院：明确 ICU、失能老人、幼儿或寄宿生所在楼层及夜间反锁/防盗窗情况。"
+    },
+    "plantStructure": {
+      "module": "cards",
+      "label": "厂房结构与坍塌评估",
+      "repeatable": true,
+      "fields": [
+        "fireHazardClass",
+        "fireResistance",
+        "loadBearingStructure",
+        "fireCompartment",
+        "floorsAndHeight",
+        "buildingArea",
+        "rackHeightAndAisle",
+        "smokeVents",
+        "notes"
+      ],
+      "help": "每栋主要厂房/库房一条：重点注明钢结构防火涂料、彩钢板芯材（防坍塌与毒烟）及排烟破拆口。"
+    },
+    "keyHazardArea": {
+      "module": "cards",
+      "label": "重点高危部位",
+      "repeatable": true,
+      "fields": [
+        "location",
+        "risk",
+        "attackRoute",
+        "fixedFireFacilities",
+        "powerShutoff",
+        "response",
+        "notes"
+      ],
+      "help": "每个高危部位一条（如地下新能源车库、餐饮燃气区、医用液氧站、放射源室、高压配电房等）。"
+    },
+    "generalProfile": {
+      "module": "cards",
+      "label": "场所特征与保护要求",
+      "repeatable": false,
+      "fields": [
+        "useAndZones",
+        "buildingStructure",
+        "protectionRequirements",
+        "evacuationExits",
+        "notes"
+      ],
+      "help": "记录文保古建、机房或特种场所的建筑特征与防污损/水渍等保护要求。"
+    },
+    "productionUnit": {
+      "module": "cards",
+      "label": "生产装置与工艺",
+      "repeatable": true,
+      "fields": [
+        "location",
+        "chemicals",
+        "dangerousProcess",
+        "esdLocation",
+        "operatingParams",
+        "fixedFireFacilities",
+        "fireResistance",
+        "floorsAndHeight",
+        "risk",
+        "processFlow",
+        "confidentiality",
+        "notes"
+      ],
+      "help": "每套工艺装置一条，重点注明紧急停车/切断阀位置（ESD）、危险工艺及固定冷却设施。"
+    },
+    "storageTank": {
+      "module": "hazards",
+      "label": "储罐档案",
+      "repeatable": true,
+      "fields": [
+        "tankNumber",
+        "location",
+        "composition",
+        "quantity",
+        "coolingAndFoam",
+        "extinguishingTaboo",
+        "risk",
+        "tankForm",
+        "tankMaterial",
+        "diameterAndHeight",
+        "designVolume",
+        "designPressure",
+        "designTemperature",
+        "nitrogenBlanket",
+        "refrigeration",
+        "floatingRoof",
+        "insulation",
+        "dikeAndDrain",
+        "storage",
+        "notes"
+      ],
+      "help": "每个储罐一条；标题保留介质与罐号，重点标注实际常存量、冷却/泡沫半固定接口及防火堤情况。"
+    },
+    "warehouseStock": {
+      "module": "hazards",
+      "label": "危化品仓库库存",
+      "repeatable": true,
+      "fields": [
+        "warehouseName",
+        "location",
+        "fireHazardClass",
+        "composition",
+        "quantity",
+        "extinguishingTaboo",
+        "risk",
+        "buildingStructure",
+        "buildingArea",
+        "storageForm",
+        "packageCapacity",
+        "containment",
+        "storage",
+        "notes"
+      ],
+      "help": "每种危化品存货一条，以品名为标题；注明实际储量、禁忌灭火剂与围堰防泄漏措施。"
+    },
+    "storageLogistics": {
+      "module": "hazards",
+      "label": "可燃物与特种风险",
+      "repeatable": true,
+      "fields": [
+        "warehouseName",
+        "location",
+        "specialRiskType",
+        "composition",
+        "quantity",
+        "extinguishingTaboo",
+        "storageForm",
+        "fixedFireFacilities",
+        "response",
+        "notes"
+      ],
+      "help": "面向厂房与物流仓储：记录主要货物、粉尘爆炸/锂电池充电区/喷漆房/冷库液氨等特种风险。"
+    },
+    "contact": {
+      "module": "organization",
+      "label": "实战联系人",
+      "repeatable": true,
+      "fields": [
+        "position",
+        "contact",
+        "phone",
+        "location",
+        "responsibilities",
+        "parent",
+        "notes"
+      ],
+      "help": "优先录入消控室值班员、工艺总工、水电工程主管、微型消防站站长等火场关键配合人员。"
+    },
     "siteOverview": {
       "module": "cards",
       "label": "单位基本情况",
+      "legacy": true,
+      "repeatable": false,
       "fields": [
         "registeredName",
         "registeredAddress",
@@ -124,11 +477,13 @@
         "useAndZones",
         "notes"
       ],
-      "help": "填写内容名称与地址须与单位档案核对；人数及面积保留约数与计量单位。"
+      "help": "历史标准分项（兼容保留）：填写内容名称与地址须与单位档案核对。"
     },
     "surroundings": {
       "module": "cards",
       "label": "毗邻与道路",
+      "legacy": true,
+      "repeatable": false,
       "fields": [
         "eastNeighbor",
         "southNeighbor",
@@ -138,26 +493,13 @@
         "access",
         "notes"
       ],
-      "help": "各方向分别填写；不可停靠道路不等同于禁止通行道路。"
-    },
-    "productionUnit": {
-      "module": "cards",
-      "label": "生产装置",
-      "fields": [
-        "location",
-        "chemicals",
-        "dangerousProcess",
-        "fixedFireFacilities",
-        "fireResistance",
-        "floorsAndHeight",
-        "risk",
-        "notes"
-      ],
-      "help": "每套工艺装置一条，以装置名称为标题；未知危险工艺不得推定为无。"
+      "help": "历史标准分项（兼容保留）：各方向分别填写。"
     },
     "fireProtection": {
       "module": "cards",
       "label": "消防设施及水源",
+      "legacy": true,
+      "repeatable": false,
       "fields": [
         "controlRoomCount",
         "controlRoomLocation",
@@ -178,21 +520,25 @@
         "extinguishingAgents",
         "notes"
       ],
-      "help": "系统按填写内容记录有、无或未知；数量、流量、扬程和一用一备关系不得合并丢失。"
+      "help": "历史标准分项（兼容保留）：数量、流量、扬程和一用一备关系不得合并丢失。"
     },
     "processFlow": {
       "module": "cards",
       "label": "工艺流程",
+      "legacy": true,
+      "repeatable": false,
       "fields": [
         "processFlow",
         "confidentiality",
         "notes"
       ],
-      "help": "未提供或涉密须原样说明；不推断工艺流程。"
+      "help": "历史标准分项（兼容保留）：未提供或涉密须原样说明。"
     },
     "safetyNotice": {
       "module": "cards",
       "label": "重点提示",
+      "legacy": true,
+      "repeatable": false,
       "fields": [
         "specialWarnings",
         "risk",
@@ -200,69 +546,13 @@
         "confidentiality",
         "notes"
       ],
-      "help": "保留单位填写内容警示及防护要求，不生成现场处置结论。"
-    },
-    "warehouseStock": {
-      "module": "hazards",
-      "label": "仓库库存",
-      "fields": [
-        "warehouseName",
-        "location",
-        "composition",
-        "buildingStructure",
-        "buildingArea",
-        "storageForm",
-        "packageCapacity",
-        "quantity",
-        "risk",
-        "storage",
-        "notes"
-      ],
-      "help": "每种存货一条，以品名为标题；单位包装储量与总储量分开，合并单元格信息须人工核对。"
-    },
-    "storageTank": {
-      "module": "hazards",
-      "label": "储罐",
-      "fields": [
-        "tankNumber",
-        "location",
-        "composition",
-        "tankForm",
-        "tankMaterial",
-        "diameterAndHeight",
-        "designPressure",
-        "nitrogenBlanket",
-        "refrigeration",
-        "floatingRoof",
-        "designTemperature",
-        "insulation",
-        "designVolume",
-        "quantity",
-        "risk",
-        "storage",
-        "notes"
-      ],
-      "help": "每个储罐一条；标题保留介质名称与编号。容积不代表实际储量，直径和高度保留原单位。"
-    },
-    "contact": {
-      "module": "organization",
-      "label": "单位联系人",
-      "fields": [
-        "position",
-        "contact",
-        "phone",
-        "responsibilities",
-        "parent",
-        "notes"
-      ],
-      "help": "每个岗位或联系人一条；相同人员兼任不同岗位时分别保留，未提供电话不得补造。"
+      "help": "历史标准分项（兼容保留）：保留单位警示及防护要求。"
     }
   },
   "rules": [
-    "按分项表单填写单位信息，未知项留空。",
-    "每套装置、每种仓库存货、每个储罐和每个联系人分别记录。",
-    "数量及尺寸请注明计量单位，涉密内容填写允许公开的说明。",
-    "设计容积、单位包装储量、实际储量分别填写。",
-    "保存仅更新草稿；点击发布后 App 才能查看。"
+    "先选择单位类型，再按火场实战分项填写关键信息，未知项留空。",
+    "致命风险红线、禁用灭火剂与水泵接合器位置为火场最关键信息，请优先核准。",
+    "每套装置、每个储罐、每个重点部位和每位实战联系人分别记录。",
+    "数量及尺寸注明计量单位；保存仅更新草稿，点击发布后 App 才能查看。"
   ]
 }

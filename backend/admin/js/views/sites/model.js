@@ -3,44 +3,186 @@ export const REPEATABLE_KINDS = new Set([
   'warehouseStock',
   'storageTank',
   'contact',
+  'plantStructure',
+  'keyHazardArea',
+  'storageLogistics',
 ]);
 
 export const MODULE_META = {
-  cards: { key: 'cards', label: '作战信息卡', group: '九大标准分项' },
-  hazards: { key: 'hazards', label: '仓库与储罐', group: '九大标准分项' },
-  organization: { key: 'organization', label: '单位联系人', group: '九大标准分项' },
+  cards: { key: 'cards', label: '作战信息卡', group: '火场实战档案' },
+  hazards: { key: 'hazards', label: '危险品与仓储', group: '火场实战档案' },
+  organization: { key: 'organization', label: '实战联系人', group: '火场实战档案' },
   maps: { key: 'maps', label: '地图与 360° 全景', group: '图纸与预案' },
   plans: { key: 'plans', label: '应急预案', group: '图纸与预案' },
 };
 
-export const OUTLINE_GROUPS = [
-  {
-    label: '作战信息卡（6项）',
-    items: [
-      { id: 'kind:siteOverview', module: 'cards', kind: 'siteOverview', label: '单位基本情况' },
-      { id: 'kind:surroundings', module: 'cards', kind: 'surroundings', label: '毗邻与道路' },
-      { id: 'kind:productionUnit', module: 'cards', kind: 'productionUnit', label: '生产装置' },
-      { id: 'kind:fireProtection', module: 'cards', kind: 'fireProtection', label: '消防设施及水源' },
-      { id: 'kind:processFlow', module: 'cards', kind: 'processFlow', label: '工艺流程' },
-      { id: 'kind:safetyNotice', module: 'cards', kind: 'safetyNotice', label: '重点提示' },
-    ],
+const DEFAULT_TEMPLATES = {
+  chemical: {
+    label: '化工/易燃易爆',
+    description: '石油化工、危化品生产储存、油库、燃气/加气站等',
+    keywords: ['化工', '石化', '危化', '油库', '燃气', '加油', '气站', '炼油', '烟花', '炸药'],
+    commonKinds: ['tacticalBrief', 'accessAndSurroundings', 'waterAndFireSystem', 'contact'],
+    specificKinds: ['productionUnit', 'storageTank', 'warehouseStock'],
   },
-  {
-    label: '危险品与组织（3项）',
-    items: [
-      { id: 'kind:warehouseStock', module: 'hazards', kind: 'warehouseStock', label: '仓库库存' },
-      { id: 'kind:storageTank', module: 'hazards', kind: 'storageTank', label: '储罐' },
-      { id: 'kind:contact', module: 'organization', kind: 'contact', label: '单位联系人' },
-    ],
+  highrise_commercial: {
+    label: '高层建筑/商业综合体',
+    description: '高层写字楼、超高层、大型商场、城市综合体等',
+    keywords: ['高层', '综合体', '商场', '商业', '写字楼', '超高层', '购物中心', '大厦'],
+    commonKinds: ['tacticalBrief', 'accessAndSurroundings', 'waterAndFireSystem', 'contact'],
+    specificKinds: ['buildingVertical', 'keyHazardArea'],
   },
-  {
+  public_assembly: {
+    label: '人员密集场所',
+    description: '医院、学校、养老院、酒店宾馆、影院、公共娱乐场所等',
+    keywords: ['医院', '学校', '酒店', '宾馆', '养老', '幼儿园', '托育', '影院', '娱乐', '人员密集', '体育馆', '车站'],
+    commonKinds: ['tacticalBrief', 'accessAndSurroundings', 'waterAndFireSystem', 'contact'],
+    specificKinds: ['occupantProfile', 'keyHazardArea'],
+  },
+  industrial_warehouse: {
+    label: '工业厂房/物流仓储',
+    description: '大跨度钢结构厂房、物流园、冷库、劳动密集型加工企业等',
+    keywords: ['厂房', '工业', '仓储', '物流', '仓库', '制造', '加工', '冷库', '园区'],
+    commonKinds: ['tacticalBrief', 'accessAndSurroundings', 'waterAndFireSystem', 'contact'],
+    specificKinds: ['plantStructure', 'storageLogistics'],
+  },
+  general: {
+    label: '其他重点单位',
+    description: '文保古建、重要机关、精密机房、地下空间及其他重点单位',
+    keywords: [],
+    commonKinds: ['tacticalBrief', 'accessAndSurroundings', 'waterAndFireSystem', 'contact'],
+    specificKinds: ['generalProfile', 'keyHazardArea'],
+  },
+};
+
+export function getSiteTemplates(schema) {
+  return (schema?.siteTemplates && Object.keys(schema.siteTemplates).length > 0)
+    ? schema.siteTemplates
+    : DEFAULT_TEMPLATES;
+}
+
+export function resolveSiteTemplateKey(siteType, schema) {
+  const templates = getSiteTemplates(schema);
+  const raw = String(siteType || '').trim();
+  if (!raw) return 'general';
+  if (Object.hasOwn(templates, raw)) return raw;
+  for (const [key, tpl] of Object.entries(templates)) {
+    if (tpl.label === raw) return key;
+  }
+  const lower = raw.toLowerCase();
+  for (const [key, tpl] of Object.entries(templates)) {
+    const keywords = Array.isArray(tpl.keywords) ? tpl.keywords : [];
+    if (keywords.some((kw) => lower.includes(String(kw).toLowerCase()))) {
+      return key;
+    }
+  }
+  return 'general';
+}
+
+export function isKindRepeatable(kind, schema) {
+  if (!kind) return true;
+  if (typeof schema?.kinds?.[kind]?.repeatable === 'boolean') {
+    return schema.kinds[kind].repeatable;
+  }
+  return REPEATABLE_KINDS.has(kind);
+}
+
+export function isEntryMeaningful(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  const body = String(entry.body ?? '').trim();
+  if (body) return true;
+  const fields = entry.fields && typeof entry.fields === 'object' ? entry.fields : {};
+  if (Object.values(fields).some((v) => String(v ?? '').trim().length > 0)) return true;
+  if (Array.isArray(entry.sources) && entry.sources.length > 0) return true;
+  return false;
+}
+
+function makeKindItem(kind, schema) {
+  const spec = schema?.kinds?.[kind];
+  if (!spec) return null;
+  return {
+    id: `kind:${kind}`,
+    module: spec.module,
+    kind,
+    label: spec.label || kind,
+    legacy: Boolean(spec.legacy),
+  };
+}
+
+/**
+ * 动态构建左侧大纲：
+ * 1. 通用火场战术底座（所有重点单位共享）
+ * 2. 当前单位类型专属实战分项
+ * 3. 图纸、全景与预案
+ * 4. 历史/其他已录入分项（仅当存在非当前模板的已填数据或无 kind 历史条目时展示，防切换类型丢数据）
+ */
+export function buildOutlineGroups(siteType, content, schema) {
+  const templates = getSiteTemplates(schema);
+  const tplKey = resolveSiteTemplateKey(siteType, schema);
+  const tpl = templates[tplKey] || templates.general || DEFAULT_TEMPLATES.general;
+
+  const shownKinds = new Set();
+  const commonItems = (tpl.commonKinds || [])
+    .map((k) => {
+      shownKinds.add(k);
+      return makeKindItem(k, schema);
+    })
+    .filter(Boolean);
+
+  const specificItems = (tpl.specificKinds || [])
+    .map((k) => {
+      shownKinds.add(k);
+      return makeKindItem(k, schema);
+    })
+    .filter(Boolean);
+
+  const groups = [];
+  if (commonItems.length) {
+    groups.push({ label: `通用战术底座（${commonItems.length}项）`, items: commonItems });
+  }
+  if (specificItems.length) {
+    groups.push({ label: `${tpl.label}专属（${specificItems.length}项）`, items: specificItems });
+  }
+  groups.push({
     label: '图纸、全景与预案',
     items: [
       { id: 'module:maps', module: 'maps', kind: null, label: '地图与 360° 全景' },
       { id: 'module:plans', module: 'plans', kind: null, label: '应急预案' },
     ],
-  },
-];
+  });
+
+  // 兜底保留：其他模板或历史 legacy 分项中已有有效数据的条目，避免切换类型或升级后“隐身”
+  const extraItems = [];
+  const allKinds = Object.keys(schema?.kinds || {});
+  for (const kind of allKinds) {
+    if (shownKinds.has(kind)) continue;
+    const spec = schema.kinds[kind];
+    const entries = Array.isArray(content?.[spec.module]) ? content[spec.module] : [];
+    const hasExisting = entries.some((e) => e.kind === kind && isEntryMeaningful(e));
+    if (hasExisting) {
+      extraItems.push(makeKindItem(kind, schema));
+    }
+  }
+  for (const mod of ['cards', 'hazards', 'organization']) {
+    const entries = Array.isArray(content?.[mod]) ? content[mod] : [];
+    const hasUntyped = entries.some((e) => !e.kind && isEntryMeaningful(e));
+    if (hasUntyped) {
+      extraItems.push({
+        id: `legacy:${mod}`,
+        module: mod,
+        kind: null,
+        legacyOnly: true,
+        label: `未归类历史条目（${MODULE_META[mod]?.label || mod}）`,
+      });
+    }
+  }
+  if (extraItems.length) {
+    groups.push({ label: '其他/历史已录入分项', items: extraItems });
+  }
+
+  return groups;
+}
+
+export const OUTLINE_GROUPS = buildOutlineGroups('化工/易燃易爆', {}, null);
 
 export function getFieldsForRecord(schema, module, kind) {
   if (kind && schema?.kinds?.[kind]?.fields) {
@@ -55,9 +197,13 @@ export function getFieldLabel(schema, field) {
 
 export function countOutlineSection(item, content, schema) {
   const entries = Array.isArray(content?.[item.module]) ? content[item.module] : [];
+  if (item.legacyOnly) {
+    const matching = entries.filter((e) => !e.kind && isEntryMeaningful(e));
+    return `${matching.length}项`;
+  }
   if (item.kind) {
-    const matching = entries.filter((e) => e.kind === item.kind);
-    if (REPEATABLE_KINDS.has(item.kind)) {
+    const matching = entries.filter((e) => e.kind === item.kind && isEntryMeaningful(e));
+    if (isKindRepeatable(item.kind, schema)) {
       return `${matching.length}项`;
     }
     const specFields = schema?.kinds?.[item.kind]?.fields || [];
@@ -67,7 +213,7 @@ export function countOutlineSection(item, content, schema) {
     }, 0);
     return `${filled}/${specFields.length}`;
   }
-  return `${entries.length}项`;
+  return `${entries.filter(isEntryMeaningful).length}项`;
 }
 
 export function sanitizeSiteProfilePayload(site, overrides = {}) {
@@ -87,7 +233,8 @@ export function sanitizeSiteProfilePayload(site, overrides = {}) {
 
 /**
  * Pure serializer for module records — guarantees non-maps modules NEVER lose entry.sources,
- * and maps module cleanly resolves mutual exclusion between 360 panos and flat maps.
+ * maps module cleanly resolves mutual exclusion between 360 panos and flat maps,
+ * and empty shell records (0 fields, 0 body, 0 sources) are automatically stripped.
  */
 export function serializeModuleEntries(module, records) {
   const output = [];
@@ -129,16 +276,14 @@ export function serializeModuleEntries(module, records) {
           paragraph: String(prevFlat?.paragraph ?? ''),
         }];
       } else {
-        // Preserve any non-ready attachment references that were not shown in ready selectors
         sources = (rec.preservedSources || []).slice(0, 30);
       }
     } else {
-      // CRITICAL P0-1 FIX: preserve document/AI sources for cards, plans, organization, hazards
       sources = Array.isArray(rec.originalSources) ? rec.originalSources.slice(0, 30) : [];
     }
 
-    const isDefaultTitleOnly = !hasFieldValue && !body && sources.length === 0 && rec.isBlankTemplate && title === rec.defaultTitle;
-    if (isDefaultTitleOnly || (!title && !hasFieldValue && !body && sources.length === 0)) {
+    // 彻底拦截空壳条目：既无任何有效字段、又无正文、又无附件来源时不序列化入库
+    if (!hasFieldValue && !body && sources.length === 0) {
       continue;
     }
 

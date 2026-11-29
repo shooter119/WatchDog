@@ -377,14 +377,182 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('储罐'), findsOneWidget);
-      expect(find.text('储罐编号：T-TEST'), findsOneWidget);
-      expect(find.text('储罐容积（m³，非实际储量）：42'), findsOneWidget);
-      expect(find.textContaining('实际储量（含单位）：'), findsNothing);
+      expect(find.text('储罐档案'), findsOneWidget);
+      expect(find.text('储罐编号'), findsOneWidget);
+      expect(find.text('T-TEST'), findsOneWidget);
+      expect(find.text('实际储量'), findsNothing);
+
+      // 技术参数默认折叠，点击展开后显示设计容积与设计压力，仍不冒充实际储量
+      await tester.tap(find.textContaining('展开详细技术参数'));
+      await tester.pumpAndSettle();
+      expect(find.text('设计容积'), findsOneWidget);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('实际储量'), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'T-TEST');
       await tester.pump();
       expect(find.text('合成介质'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('详情页展示火场红线与作战速览，并自动过滤空壳条目', (tester) async {
+      final site = KeySiteVersion(
+        siteId: 's-tactical',
+        version: 3,
+        latestVersion: 3,
+        publishedAt: 1700000000000,
+        active: true,
+        profile: const <String, dynamic>{
+          'name': '示例综合体',
+          'address': '示例路 100 号',
+          'site_type': '高层建筑/商业综合体',
+        },
+        content: <String, List<KeySiteEntry>>{
+          'cards': <KeySiteEntry>[
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'tacticalBrief',
+              'title': '作战速览与红线',
+              'fields': <String, dynamic>{
+                'fatalHazards': '地下二层有储能电池室；屋顶光伏白天持续带电',
+                'extinguishingTaboo': '严禁直流水直射高压配电柜',
+                'dutyPhone': '13800138000',
+                'powerShutoff': 'B1 层西南角高压配电室',
+                'staffOverview': '昼 1200 / 夜 80',
+              },
+            }),
+            // 空壳条目：0 字段 0 正文 0 附件，不应计入模块总数
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'siteOverview',
+              'title': '空壳卡片',
+              'fields': <String, dynamic>{'dutyPhone': '  '},
+            }),
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'buildingVertical',
+              'title': '竖向结构与疏散',
+              'fields': <String, dynamic>{
+                'floorsAndHeight': '地上 28 层 / 98m',
+                'refugeFloors': '15 层避难层',
+              },
+            }),
+          ],
+          'hazards': const <KeySiteEntry>[],
+          'organization': const <KeySiteEntry>[],
+          'maps': const <KeySiteEntry>[],
+          'plans': const <KeySiteEntry>[],
+        },
+        attachments: const <Map<String, dynamic>>[],
+      );
+
+      await tester.pumpWidget(
+        _wrapDs(
+          Scaffold(
+            body: KeySiteDetailContent(site: site, onOpenModule: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey<String>('key-site-redline-card')), findsOneWidget);
+      expect(find.textContaining('屋顶光伏白天持续带电'), findsOneWidget);
+      expect(find.textContaining('严禁直流水直射高压配电柜'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('key-site-quick-brief-card')), findsOneWidget);
+      expect(find.textContaining('B1 层西南角高压配电室'), findsOneWidget);
+      // 3 条中过滤掉 1 条空壳，应显示 2 项已核对资料
+      expect(find.text('2 项已核对资料'), findsOneWidget);
+      expect(find.text('暂无资料'), findsNWidgets(4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('作战信息卡支持按分项筛选，联系人紧凑展示且自动隐藏空壳', (tester) async {
+      final harness = _FakeKeySiteHarness();
+      addTearDown(harness.dispose);
+      final site = KeySiteVersion(
+        siteId: 's-cards',
+        version: 2,
+        latestVersion: 2,
+        publishedAt: 1700000000000,
+        active: true,
+        profile: const <String, dynamic>{'name': '示例医院', 'site_type': '人员密集场所'},
+        content: <String, List<KeySiteEntry>>{
+          'cards': <KeySiteEntry>[
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'occupantProfile',
+              'title': '人员分布与特殊群体',
+              'fields': <String, dynamic>{
+                'vulnerableGroups': '住院楼 3 层 ICU 重症监护 24 床',
+                'nightLockStatus': '22:00 后南门电子门禁反锁',
+              },
+            }),
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'waterAndFireSystem',
+              'title': '供水与固定设施',
+              'fields': <String, dynamic>{
+                'siameseConnections': '东大门北侧墙角 2 组消火栓接合器',
+                'controlRoomLocation': '门诊楼 1 层西侧',
+              },
+            }),
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'siteOverview',
+              'title': '不该显示的空壳',
+              'fields': <String, dynamic>{},
+            }),
+          ],
+          'organization': <KeySiteEntry>[
+            KeySiteEntry.fromJson(<String, dynamic>{
+              'kind': 'contact',
+              'title': '消控室值班员',
+              'fields': <String, dynamic>{
+                'position': '消控室值班员',
+                'contact': '张三',
+                'phone': '13900139000',
+                'location': '门诊楼 1 层消控室',
+              },
+            }),
+          ],
+          'hazards': const <KeySiteEntry>[],
+          'maps': const <KeySiteEntry>[],
+          'plans': const <KeySiteEntry>[],
+        },
+        attachments: const <Map<String, dynamic>>[],
+      );
+      harness.fixture = site;
+
+      await tester.pumpWidget(
+        _wrapDs(
+          KeySiteModulePage(
+            gateway: harness.gateway,
+            site: site,
+            module: 'cards',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('不该显示的空壳'), findsNothing);
+      expect(find.text('全部（2）'), findsOneWidget);
+      expect(find.textContaining('住院楼 3 层 ICU'), findsOneWidget);
+      expect(find.textContaining('东大门北侧墙角'), findsOneWidget);
+
+      // 点击筛选仅看「供水与固定设施」
+      await tester.tap(find.text('供水与固定设施').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('住院楼 3 层 ICU'), findsNothing);
+      expect(find.textContaining('东大门北侧墙角'), findsOneWidget);
+
+      // 切换验证联系人卡片
+      await tester.pumpWidget(
+        _wrapDs(
+          KeySiteModulePage(
+            gateway: harness.gateway,
+            site: site,
+            module: 'organization',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('张三'), findsOneWidget);
+      expect(find.text('消控室值班员'), findsOneWidget);
+      expect(find.text('实战联系人'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

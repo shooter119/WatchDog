@@ -4,9 +4,11 @@ import '../../../design_system/design_system.dart';
 import '../data/models/key_site_schema.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_document_page.dart';
+import 'key_site_entry_cards.dart';
 import 'key_site_gate.dart';
+import 'key_site_tactical_helpers.dart';
 
-/// 重点单位模块详情页（作战信息卡 / 地图 / 应急预案 / 组织架构 / 危险品信息）。
+/// 重点单位模块详情页（作战信息卡 / 地图 / 应急预案 / 实战联系人 / 危险品与仓储）。
 ///
 /// 始终经由 [KeySiteGate] 与 [KeySitePublishedSnapshot] 校验成员权限并锁定已发布版本。
 class KeySiteModulePage extends StatelessWidget {
@@ -61,7 +63,9 @@ class _KeySiteModuleBody extends StatefulWidget {
 
 class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
   final TextEditingController _searchController = TextEditingController();
+  final Map<int, GlobalKey> _planItemKeys = <int, GlobalKey>{};
   String _query = '';
+  String _selectedKind = '';
 
   @override
   void dispose() {
@@ -76,9 +80,27 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
         '${entry.title} '
         '${entry.fields['location'] ?? ''} '
         '${entry.fields['warehouseName'] ?? ''} '
-        '${entry.fields['tankNumber'] ?? ''}'
+        '${entry.fields['tankNumber'] ?? ''} '
+        '${entry.fields['composition'] ?? ''} '
+        '${entry.fields['specialRiskType'] ?? ''}'
             .toLowerCase();
     return haystack.contains(needle);
+  }
+
+  bool _matchesKind(KeySiteEntry entry) {
+    if (_selectedKind.isEmpty) return true;
+    return entry.kind == _selectedKind;
+  }
+
+  void _scrollToPlan(int index) {
+    final targetContext = _planItemKeys[index]?.currentContext;
+    if (targetContext != null) {
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -86,7 +108,26 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
     final ds = context.ds;
     final colors = ds.colors;
     final typo = ds.typography;
-    final entries = (widget.site.content[widget.module] ?? const [])
+
+    final allMeaningful = (widget.site.content[widget.module] ?? const [])
+        .where(isKeySiteEntryMeaningful)
+        .toList();
+
+    // 提取可用分项筛选集合（cards / hazards 存在 ≥2 种 kind 时展示筛选条）
+    final distinctKinds = <String>[];
+    if (widget.module == 'cards' || widget.module == 'hazards') {
+      for (final e in allMeaningful) {
+        if (e.kind.isNotEmpty && !distinctKinds.contains(e.kind)) {
+          distinctKinds.add(e.kind);
+        }
+      }
+    }
+    if (_selectedKind.isNotEmpty && !distinctKinds.contains(_selectedKind)) {
+      _selectedKind = '';
+    }
+
+    final entries = allMeaningful
+        .where(_matchesKind)
         .where(_matchesQuery)
         .toList();
 
@@ -110,7 +151,7 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
               key: const ValueKey<String>('key-site-hazard-search'),
               controller: _searchController,
               decoration: InputDecoration(
-                labelText: '搜索危险品名称、位置、仓库或储罐编号',
+                labelText: '搜索危化品、货物、位置、仓库或储罐编号',
                 prefixIcon: const Icon(DsIcons.search),
                 suffixIcon: _query.isEmpty
                     ? null
@@ -125,8 +166,32 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
               ),
               onChanged: (q) => setState(() => _query = q),
             ),
-            const SizedBox(height: DsSpacing.md),
+            const SizedBox(height: DsSpacing.sm),
           ],
+          if (distinctKinds.length >= 2) ...<Widget>[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  _KindFilterChip(
+                    label: '全部（${allMeaningful.length}）',
+                    selected: _selectedKind.isEmpty,
+                    onTap: () => setState(() => _selectedKind = ''),
+                  ),
+                  for (final kind in distinctKinds) ...<Widget>[
+                    const SizedBox(width: DsSpacing.xs),
+                    _KindFilterChip(
+                      label: keySiteRecordLabels[kind] ?? kind,
+                      selected: _selectedKind == kind,
+                      onTap: () => setState(() => _selectedKind = kind),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: DsSpacing.md),
+          ] else if (widget.module == 'hazards')
+            const SizedBox(height: DsSpacing.xs),
           if (entries.isEmpty)
             StatePlaceholder.empty(
               icon: keySiteModuleIcon(widget.module),
@@ -144,140 +209,134 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
               padding: const EdgeInsets.only(bottom: DsSpacing.md),
               child: SurfaceCard(
                 level: DsSurfaceLevel.outlined,
-                padding: const EdgeInsets.all(DsSpacing.md),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: DsSpacing.md,
+                  vertical: DsSpacing.xs,
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    for (final e in entries.asMap().entries)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          bottom: e.key == entries.length - 1
-                              ? 0
-                              : DsSpacing.xs + 2,
-                        ),
-                        child: Text(
-                          '${e.key + 1}. ${e.value.title}',
-                          style: typo.bodyTabular.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
+                    for (final e in entries.asMap().entries) ...<Widget>[
+                      if (e.key > 0) Divider(height: 1, color: colors.border),
+                      InkWell(
+                        borderRadius: DsRadius.borderSm,
+                        onTap: () => _scrollToPlan(e.key),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: DsSizes.touchTarget,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '${e.key + 1}. ${e.value.title}',
+                                  style: typo.bodyTabular.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                DsIcons.chevronRight,
+                                size: DsSizes.iconSm,
+                                color: colors.textTertiary,
+                              ),
+                            ],
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
             ),
           ],
-          ...entries.map((entry) => _buildEntryCard(context, entry)),
+          for (final indexed in entries.asMap().entries)
+            KeySiteEntryCard(
+              key: widget.module == 'plans'
+                  ? _planItemKeys.putIfAbsent(indexed.key, GlobalKey.new)
+                  : null,
+              entry: indexed.value,
+              module: widget.module,
+              mapActionBuilder: widget.module == 'maps'
+                  ? (source) => _buildMapButton(context, source)
+                  : null,
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildEntryCard(BuildContext context, KeySiteEntry entry) {
-    final ds = context.ds;
-    final colors = ds.colors;
-    final typo = ds.typography;
-    final nonEmptyFields = entry.fields.entries
-        .where((f) => f.value.isNotEmpty)
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: DsSpacing.md),
-      child: SurfaceCard(
-        level: DsSurfaceLevel.outlined,
-        padding: DsSpacing.cardAll,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (entry.kind.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: DsSpacing.sm),
-                child: StatusPill(
-                  status: DsStatus.neutral,
-                  icon: DsIcons.tag,
-                  label: keySiteRecordLabels[entry.kind] ?? '标准记录',
+  Widget _buildMapButton(BuildContext context, KeySiteSource source) {
+    final attachments = widget.site.attachments.where(
+      (a) => a['id'] == source.attachmentId,
+    );
+    final attachment = attachments.isEmpty ? null : attachments.first;
+    return CommandButton(
+      label: '查看地图',
+      icon: DsIcons.toolSceneMap,
+      variant: CommandButtonVariant.secondary,
+      size: CommandButtonSize.standard,
+      enabled: attachment != null,
+      onPressed: attachment == null
+          ? null
+          : () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => KeySiteDocumentPage(
+                  gateway: widget.gateway,
+                  site: widget.site,
+                  attachment: attachment,
+                  initialPage: source.page,
+                  incidentId: widget.incidentId,
+                  map: true,
                 ),
-              ),
-            Text(
-              entry.title,
-              style: typo.title.copyWith(
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
               ),
             ),
-            if (entry.body.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: DsSpacing.sm),
-                child: SelectableText(
-                  entry.body,
-                  style: typo.body.copyWith(
-                    color: colors.textPrimary,
-                    height: 1.52,
-                  ),
-                ),
-              ),
-            if (nonEmptyFields.isNotEmpty) const SizedBox(height: DsSpacing.sm),
-            for (final field in nonEmptyFields)
-              Padding(
-                padding: const EdgeInsets.only(bottom: DsSpacing.xs + 2),
-                child: SelectableText.rich(
-                  TextSpan(
-                    style: typo.bodyTabular.copyWith(
-                      height: 1.5,
-                      color: colors.textPrimary,
-                    ),
-                    children: <InlineSpan>[
-                      TextSpan(
-                        text: '${keySiteFieldLabels[field.key] ?? field.key}：',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      TextSpan(
-                        text: field.value,
-                        style: TextStyle(color: colors.textPrimary),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            if (widget.module == 'maps')
-              ...entry.sources.map((source) {
-                final attachments = widget.site.attachments.where(
-                  (a) => a['id'] == source.attachmentId,
-                );
-                final attachment = attachments.isEmpty
-                    ? null
-                    : attachments.first;
-                return Padding(
-                  padding: const EdgeInsets.only(top: DsSpacing.sm),
-                  child: CommandButton(
-                    label: '查看地图',
-                    icon: DsIcons.toolSceneMap,
-                    variant: CommandButtonVariant.secondary,
-                    size: CommandButtonSize.standard,
-                    enabled: attachment != null,
-                    onPressed: attachment == null
-                        ? null
-                        : () => Navigator.push<void>(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => KeySiteDocumentPage(
-                                gateway: widget.gateway,
-                                site: widget.site,
-                                attachment: attachment,
-                                initialPage: source.page,
-                                incidentId: widget.incidentId,
-                                map: true,
-                              ),
-                            ),
-                          ),
-                  ),
-                );
-              }),
-          ],
+    );
+  }
+}
+
+class _KindFilterChip extends StatelessWidget {
+  const _KindFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final colors = ds.colors;
+    return InkWell(
+      borderRadius: DsRadius.borderPill,
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.md,
+          vertical: DsSpacing.xs + 2,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? colors.brand.withValues(alpha: 0.12)
+              : colors.surface,
+          borderRadius: DsRadius.borderPill,
+          border: Border.all(
+            color: selected ? colors.brand : colors.border,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: ds.typography.captionTabular.copyWith(
+            color: selected ? colors.brandText : colors.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
         ),
       ),
     );

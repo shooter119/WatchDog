@@ -13,9 +13,10 @@ test('标准记录覆盖基本情况表各节，兼容五类通用资料且无�
     for (const key of spec.fields) assert.ok(shape.SCHEMA.fieldLabels[key]);
   }
   const normalized = shape.content(data);
-  assert.equal(Object.values(normalized).flat().length, 9);
-  assert.equal(normalized.hazards[1].fields.designVolume, '/');
-  assert.equal(normalized.hazards[1].fields.quantity, '/');
+  assert.equal(Object.values(normalized).flat().length, Object.keys(shape.SCHEMA.kinds).length);
+  const tank = normalized.hazards.find(item => item.kind === 'storageTank');
+  assert.equal(tank.fields.designVolume, '/');
+  assert.equal(tank.fields.quantity, '/');
   const legacy = shape.emptyContent(); legacy.cards.push({ title: '历史卡片', fields: { water: '原水源说明' } });
   const old = shape.content(legacy).cards[0]; assert.equal(old.kind, undefined); assert.equal(old.fields.water, '原水源说明');
 });
@@ -61,4 +62,16 @@ test('同名不同编号储罐分别核对，不产生伪容积冲突', () => {
   two.entries[0].entry.fields.tankNumber='OTHER-TEST';
   const result=reviewSummary([{status:'succeeded',extraction:one},{status:'succeeded',extraction:two}]);
   assert.equal(result.entries.length,2); assert.equal(result.conflicts.length,0);
+});
+test('4+1 单位类型模板均指向有效标准分项，且所有 displayLabels 均有对应字段', () => {
+  assert.equal(Object.keys(shape.SCHEMA.siteTemplates).length, 5);
+  for (const tpl of Object.values(shape.SCHEMA.siteTemplates)) {
+    assert.ok(tpl.label);
+    for (const kind of [...tpl.commonKinds, ...tpl.specificKinds]) {
+      assert.ok(Object.hasOwn(shape.SCHEMA.kinds, kind), `未知分项 ${kind}`);
+    }
+  }
+  for (const key of Object.keys(shape.SCHEMA.displayLabels || {})) {
+    assert.ok(Object.hasOwn(shape.SCHEMA.fieldLabels, key), `displayLabels 包含未知字段 ${key}`);
+  }
 });

@@ -1,11 +1,12 @@
 import { createAsyncButton, el, encodePath } from '../../core/dom.js';
 import { apiRequest } from '../../core/api.js';
 import { toast } from '../../ui/toast.js';
-import { sanitizeSiteProfilePayload } from './model.js';
+import { getSiteTemplates, resolveSiteTemplateKey, sanitizeSiteProfilePayload } from './model.js';
 
 export function renderSiteProfileView({
   root,
   site,
+  schema,
   units,
   member,
   onMarkDirty,
@@ -53,15 +54,43 @@ export function renderSiteProfileView({
     placeholder: '所属行政区或辖区（最多 120 字）',
     onInput: onMarkDirty,
   });
-  const typeInput = el('input', {
-    id: `${uid}-type`,
-    type: 'text',
-    className: 'field-control',
-    maxLength: 80,
-    value: site?.site_type || '',
-    placeholder: '例如：石油化工、高层建筑、商业综合体',
-    onInput: onMarkDirty,
-  });
+  const templates = getSiteTemplates(schema);
+  const templateEntries = Object.entries(templates);
+  const initialRawType = String(site?.site_type || '').trim();
+  const hasExactLabel = templateEntries.some(([, tpl]) => tpl.label === initialRawType);
+  const matchedKey = initialRawType ? resolveSiteTemplateKey(initialRawType, schema) : 'chemical';
+
+  const typeHint = el('span', { className: 'form-hint' });
+  const typeSelect = el(
+    'select',
+    {
+      id: `${uid}-type`,
+      className: 'select-control',
+      onChange: () => {
+        updateTypeHint();
+        onMarkDirty();
+      },
+    },
+    ...templateEntries.map(([, tpl]) => el('option', { value: tpl.label }, tpl.label)),
+    ...(initialRawType && !hasExactLabel
+      ? [el('option', { value: initialRawType }, `${initialRawType}（历史自定义，按「${templates[matchedKey]?.label || '其他重点单位'}」匹配）`)]
+      : []),
+  );
+  typeSelect.value = initialRawType || (templates.chemical?.label || templateEntries[0]?.[1]?.label || '其他重点单位');
+
+  function updateTypeHint() {
+    const key = resolveSiteTemplateKey(typeSelect.value, schema);
+    const tpl = templates[key];
+    if (!tpl) {
+      typeHint.textContent = '';
+      return;
+    }
+    const specLabels = (tpl.specificKinds || [])
+      .map((k) => schema?.kinds?.[k]?.label || k)
+      .join('、');
+    typeHint.textContent = `${tpl.description || ''}${specLabels ? `（专属分项：${specLabels}）` : ''}`;
+  }
+  updateTypeHint();
 
   let unitSelect = null;
   if (member?.admin_role === 'platform_admin' && units.length > 0) {
@@ -146,7 +175,7 @@ export function renderSiteProfileView({
           short_name: shortNameInput.value.trim(),
           address: addressInput.value.trim(),
           district: districtInput.value.trim(),
-          site_type: typeInput.value.trim(),
+          site_type: typeSelect.value.trim(),
           owner_unit_id: unitSelect ? unitSelect.value : (site?.owner_unit_id || member?.unit_id),
         });
 
@@ -173,7 +202,7 @@ export function renderSiteProfileView({
         'div',
         null,
         el('h2', null, isEdit ? `编辑档案：${site.name}` : '新建重点单位档案'),
-        el('p', { className: 'muted' }, '先维护单位基础档案，保存后即可录入九大标准分项、平面图、360° 全景与应急预案。'),
+        el('p', { className: 'muted' }, '先选择单位类型并维护基础档案，系统将自动匹配对应的火场实战录入分项。'),
       ),
       el('button', { type: 'button', className: 'btn btn-subtle btn-sm', onClick: onCancel }, '返回'),
     ),
@@ -183,7 +212,7 @@ export function renderSiteProfileView({
       { className: 'form-grid-2' },
       el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-name` }, '单位全称', el('span', { className: 'req' }, '*')), nameInput),
       el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-short` }, '单位简称'), shortNameInput),
-      el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-type` }, '单位类型'), typeInput),
+      el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-type` }, '单位类型', el('span', { className: 'req' }, '*')), typeSelect, typeHint),
       el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-addr` }, '单位地址'), addressInput),
       el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-district` }, '行政区划 / 辖区'), districtInput),
       unitSelect

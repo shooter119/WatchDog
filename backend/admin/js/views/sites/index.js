@@ -141,7 +141,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
           loadList();
         },
         onCreate: () => openProfile(null),
-        onOpenDetail: (id) => openDetail(id, 'kind:siteOverview'),
+        onOpenDetail: (id) => openDetail(id, 'kind:tacticalBrief'),
         onOpenPano: (id) => openDetail(id, 'module:maps'),
         onEditProfile: (site) => openProfile(site),
         onPageChange: (nextOffset) => {
@@ -200,6 +200,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
     renderSiteProfileView({
       root,
       site,
+      schema,
       units,
       member: getMember(),
       onMarkDirty: () => setDirty(true),
@@ -221,12 +222,12 @@ export function createSitesView({ getMember, onDirtyChange }) {
       },
       onOpenExisting: async (existingId) => {
         if (!(await canLeave())) return;
-        await openDetail(existingId, 'kind:siteOverview');
+        await openDetail(existingId, 'kind:tacticalBrief');
       },
     });
   }
 
-  async function openDetail(siteId, sectionId = 'kind:siteOverview') {
+  async function openDetail(siteId, sectionId = 'kind:tacticalBrief') {
     const root = $('site-manager');
     if (!root) return;
     cleanupEditor();

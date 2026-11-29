@@ -6,8 +6,9 @@ import '../../../design_system/design_system.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_gate.dart';
 import 'key_site_module_page.dart';
+import 'key_site_tactical_helpers.dart';
 
-/// 重点单位详情页：通过 [KeySiteGate] 受保护读取指定或最新版本，记录最近查看，并导航至五大资料模块。
+/// 重点单位详情页：通过 [KeySiteGate] 受保护读取指定或最新版本，记录最近查看，展示作战速览并导航至五大资料模块。
 class KeySiteDetailPage extends StatelessWidget {
   const KeySiteDetailPage({
     super.key,
@@ -87,9 +88,7 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
           if (snapshot.hasError) {
             return KeySiteFailure(
               error: snapshot.error!,
-              retry: () => setState(() {
-                _data = _load();
-              }),
+              retry: () => setState(() => _data = _load()),
             );
           }
           if (!snapshot.hasData) {
@@ -137,6 +136,12 @@ class KeySiteDetailContent extends StatelessWidget {
         '${two(dt.hour)}:${two(dt.minute)}';
   }
 
+  int _meaningfulCount(String moduleKey) {
+    return (site.content[moduleKey] ?? const <KeySiteEntry>[])
+        .where(isKeySiteEntryMeaningful)
+        .length;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ds = context.ds;
@@ -144,6 +149,7 @@ class KeySiteDetailContent extends StatelessWidget {
     final typo = ds.typography;
     final district = site.profile['district']?.toString().trim() ?? '';
     final siteType = site.profile['site_type']?.toString().trim() ?? '';
+    final snapshot = extractTacticalSnapshot(site);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -198,9 +204,7 @@ class KeySiteDetailContent extends StatelessWidget {
                 children: <Widget>[
                   StatusPill(
                     status: site.active ? DsStatus.safe : DsStatus.caution,
-                    icon: site.active
-                        ? DsIcons.verified
-                        : DsIcons.pauseCircle,
+                    icon: site.active ? DsIcons.verified : DsIcons.pauseCircle,
                     label: '资料 v${site.version}',
                   ),
                   if (district.isNotEmpty)
@@ -240,6 +244,17 @@ class KeySiteDetailContent extends StatelessWidget {
                 '已有 v${site.latestVersion}，本警情仍引用 v${site.version}。请返回警情关联区人工核对后更新。',
           ),
         ],
+        if (snapshot.hasRedline) ...<Widget>[
+          const SizedBox(height: DsSpacing.md),
+          KeySiteRedlineCard(
+            snapshot: snapshot,
+            onTap: () => onOpenModule('cards'),
+          ),
+        ],
+        if (snapshot.hasQuickBrief) ...<Widget>[
+          const SizedBox(height: DsSpacing.md),
+          KeySiteQuickBriefCard(snapshot: snapshot),
+        ],
         const SizedBox(height: DsSpacing.md),
         Padding(
           padding: const EdgeInsets.only(bottom: DsSpacing.sm),
@@ -266,7 +281,7 @@ class KeySiteDetailContent extends StatelessWidget {
                     child: _ModuleTile(
                       moduleKey: module.key,
                       title: module.value,
-                      itemCount: site.content[module.key]?.length ?? 0,
+                      itemCount: _meaningfulCount(module.key),
                       onTap: () => onOpenModule(module.key),
                     ),
                   ),
@@ -297,6 +312,7 @@ class _ModuleTile extends StatelessWidget {
     final ds = context.ds;
     final colors = ds.colors;
     final typo = ds.typography;
+    final isEmpty = itemCount == 0;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 76),
@@ -322,7 +338,7 @@ class _ModuleTile extends StatelessWidget {
                   child: Icon(
                     keySiteModuleIcon(moduleKey),
                     size: DsSizes.iconSm + 2,
-                    color: colors.brandText,
+                    color: isEmpty ? colors.textTertiary : colors.brandText,
                   ),
                 ),
                 const SizedBox(width: DsSpacing.sm),
@@ -333,7 +349,7 @@ class _ModuleTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: typo.body.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
+                      color: isEmpty ? colors.textSecondary : colors.textPrimary,
                     ),
                   ),
                 ),
@@ -345,7 +361,7 @@ class _ModuleTile extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    '$itemCount 项已核对资料',
+                    isEmpty ? '暂无资料' : '$itemCount 项已核对资料',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: typo.captionTabular.copyWith(
