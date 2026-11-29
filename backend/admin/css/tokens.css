@@ -1,53 +1,57 @@
-/* WatchDog Official Design Tokens — 1:1 aligned with app/lib/theme/app_palette.dart */
+/* WatchDog Official Design Tokens — 1:1 aligned with Design System v3.0 (app/lib/design_system/tokens/ds_colors.dart) */
 :root,
 [data-theme="daylight"] {
   color-scheme: light;
 
-  /* Surfaces */
-  --bg: #F2F4F7;
+  /* Surfaces (Slate-tinted Daylight Command) */
+  --bg: #F4F6F9;
   --surface: #FFFFFF;
-  --surface-subtle: #E8ECF1;
+  --surface-subtle: #EEF2F6;
   --surface-muted: #F8FAFC;
   --surface-hover: #F1F5F9;
-  --caution-surface: #FEFCE8;
+  --sidebar-bg: #FAFBFD;
+  --caution-surface: #FFF7ED;
   --danger-surface: #FEF2F2;
   --info-surface: #EFF6FF;
   --safe-surface: #F0FDF4;
 
-  /* Borders */
-  --border: #D7DDE5;
-  --border-subtle: #E5E7EB;
-  --border-strong: #9CA3AF;
+  /* Borders (1px crisp hierarchy) */
+  --border: #DCE3EC;
+  --border-subtle: #E8EEF5;
+  --border-strong: #B6C3D4;
 
   /* Typography */
-  --text-primary: #111111;
-  --text-secondary: #4B5563;
-  --text-tertiary: #6B7280;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-tertiary: #5C708B;
 
-  /* Actions & Brand Accent */
-  --action-primary: #111111;
-  --action-primary-hover: #27272A;
+  /* Actions & Brand Accent (Design System v3.0 Command Blue) */
+  --action-primary: #1D4ED8;
+  --action-primary-hover: #1E40AF;
   --on-primary: #FFFFFF;
-  --brand-accent: #F95700;
-  --brand-accent-soft: rgba(249, 87, 0, 0.12);
+  --brand-accent: #1D4ED8;
+  --brand-accent-text: #1D4ED8;
+  --brand-accent-soft: rgba(29, 78, 216, 0.10);
+  --brand-accent-border: rgba(29, 78, 216, 0.24);
+  --selection-bg: rgba(29, 78, 216, 0.16);
 
-  /* Semantic Status Colors (strictly semantic — AA verified) */
-  --safe: #32C943;
-  --safe-text: #15803D;
-  --safe-border: #BBF7D0;
+  /* Semantic Status Colors (WCAG AA/AAA verified) */
+  --safe: #16A34A;
+  --safe-text: #136D34;
+  --safe-border: rgba(22, 163, 74, 0.28);
 
-  --caution: #FFB000;
-  --caution-text: #B45309;
-  --caution-border: #FDE68A;
+  --caution: #F97316;
+  --caution-text: #B83B0A;
+  --caution-border: rgba(249, 115, 22, 0.30);
 
   --alarm: #DC2626;
   --alarm-hover: #B91C1C;
   --alarm-text: #B91C1C;
-  --alarm-border: #FECACA;
+  --alarm-border: rgba(220, 38, 38, 0.28);
 
-  --info: #2F6FED;
-  --info-text: #0369A1;
-  --info-border: #BFDBFE;
+  --info: #1D4ED8;
+  --info-text: #1D4ED8;
+  --info-border: rgba(29, 78, 216, 0.25);
 
   /* Hazmat Sign Pill Colors (WCAG AA >= 4.5:1) */
   --sign-red-bg: #DC2626;
@@ -55,29 +59,29 @@
   --sign-blue-bg: #1D4ED8;
   --sign-blue-fg: #FFFFFF;
   --sign-yellow-bg: #FACC15;
-  --sign-yellow-fg: #111111;
+  --sign-yellow-fg: #0F172A;
   --sign-white-bg: #FFFFFF;
-  --sign-white-fg: #111111;
-  --sign-white-border: #9CA3AF;
-  --sign-bw-bg: #18181B;
+  --sign-white-fg: #0F172A;
+  --sign-white-border: #94A3B8;
+  --sign-bw-bg: #0F172A;
   --sign-bw-fg: #FFFFFF;
   --sign-default-bg: #475569;
   --sign-default-fg: #FFFFFF;
 
-  /* Elevation & Shape */
+  /* Elevation & Shape (Crisp desktop radii, restrained floating shadows) */
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 18px 42px rgba(15, 23, 42, 0.16);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 20px 44px -8px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.06);
   --overlay-backdrop: rgba(15, 23, 42, 0.48);
 
   /* Dimensions */
-  --sidebar-width: 248px;
-  --topbar-height: 64px;
+  --sidebar-width: 244px;
+  --topbar-height: 60px;
 
   /* Typography Family */
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
@@ -85,8 +89,8 @@
 
   /* Z-index Scale */
   --z-sticky: 20;
-  --z-sidebar: 40;
   --z-topbar: 30;
+  --z-sidebar: 40;
   --z-drawer: 200;
   --z-modal: 300;
   --z-toast: 500;
@@ -95,55 +99,64 @@
 [data-theme="night-tactical"] {
   color-scheme: dark;
 
-  --bg: #0C0F14;
-  --surface: #161B22;
-  --surface-subtle: #21262D;
-  --surface-muted: #11161D;
-  --surface-hover: #262C36;
-  --caution-surface: rgba(255, 176, 0, 0.12);
-  --danger-surface: rgba(220, 38, 38, 0.14);
-  --info-surface: rgba(47, 111, 237, 0.16);
-  --safe-surface: rgba(50, 201, 67, 0.14);
+  /* Surfaces (Low-glare Night Tactical Command) */
+  --bg: #0B0F14;
+  --surface: #131A22;
+  --surface-subtle: #1C2633;
+  --surface-muted: #10161E;
+  --surface-hover: #212C3B;
+  --sidebar-bg: #0F151D;
+  --caution-surface: rgba(249, 115, 22, 0.14);
+  --danger-surface: rgba(220, 38, 38, 0.15);
+  --info-surface: rgba(51, 102, 255, 0.16);
+  --safe-surface: rgba(34, 197, 94, 0.14);
 
-  --border: #30363D;
-  --border-subtle: #262C36;
-  --border-strong: #484F58;
+  /* Borders */
+  --border: #263344;
+  --border-subtle: #1D2735;
+  --border-strong: #3B4C63;
 
-  --text-primary: #F0F6FC;
-  --text-secondary: #B1BAC4;
-  --text-tertiary: #8B949E;
+  /* Typography */
+  --text-primary: #E6EDF5;
+  --text-secondary: #9AA8B8;
+  --text-tertiary: #7E8DA2;
 
-  --action-primary: #F0F6FC;
-  --action-primary-hover: #FFFFFF;
-  --on-primary: #0C0F14;
-  --brand-accent: #FF6B1A;
-  --brand-accent-soft: rgba(255, 107, 26, 0.18);
+  /* Actions & Brand Accent */
+  --action-primary: #3366FF;
+  --action-primary-hover: #4C7BFF;
+  --on-primary: #FFFFFF;
+  --brand-accent: #3366FF;
+  --brand-accent-text: #5B8CFF;
+  --brand-accent-soft: rgba(51, 102, 255, 0.16);
+  --brand-accent-border: rgba(91, 140, 255, 0.34);
+  --selection-bg: rgba(51, 102, 255, 0.32);
 
-  --safe: #3FB950;
-  --safe-text: #56D364;
-  --safe-border: rgba(63, 185, 80, 0.4);
+  /* Semantic Status Colors */
+  --safe: #22C55E;
+  --safe-text: #4ADE80;
+  --safe-border: rgba(34, 197, 94, 0.38);
 
-  --caution: #E3B341;
-  --caution-text: #F2CC60;
-  --caution-border: rgba(227, 179, 65, 0.4);
+  --caution: #F97316;
+  --caution-text: #FB923C;
+  --caution-border: rgba(249, 115, 22, 0.38);
 
-  --alarm: #F85149;
-  --alarm-hover: #DA3633;
-  --alarm-text: #FF7B72;
-  --alarm-border: rgba(248, 81, 73, 0.45);
+  --alarm: #DC2626;
+  --alarm-hover: #EF4444;
+  --alarm-text: #F87171;
+  --alarm-border: rgba(248, 113, 113, 0.40);
 
-  --info: #58A6FF;
-  --info-text: #79C0FF;
-  --info-border: rgba(88, 166, 255, 0.4);
+  --info: #3366FF;
+  --info-text: #5B8CFF;
+  --info-border: rgba(91, 140, 255, 0.38);
 
-  --sign-white-bg: #E6EDF3;
-  --sign-white-fg: #0C0F14;
-  --sign-white-border: #6E7681;
-  --sign-bw-bg: #0D1117;
-  --sign-bw-fg: #F0F6FC;
+  --sign-white-bg: #E6EDF5;
+  --sign-white-fg: #0B0F14;
+  --sign-white-border: #64748B;
+  --sign-bw-bg: #0B0F14;
+  --sign-bw-fg: #E6EDF5;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.55);
-  --overlay-backdrop: rgba(1, 4, 9, 0.72);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 10px 28px -4px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 22px 52px -8px rgba(0, 0, 0, 0.62);
+  --overlay-backdrop: rgba(3, 7, 14, 0.72);
 }

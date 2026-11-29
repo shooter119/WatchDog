@@ -4,14 +4,13 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    padding: 16px;
+    padding: 14px 16px;
     margin-bottom: 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    box-shadow: var(--shadow-sm);
   }
 
   .filter-group {
@@ -51,12 +50,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    box-shadow: var(--shadow-sm);
-    transition: border-color 0.14s ease;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
   }
 
   .site-row:hover {
     border-color: var(--border-strong);
+    background: var(--surface-muted);
   }
 
   .site-row-main {
@@ -106,7 +105,6 @@
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    box-shadow: var(--shadow-sm);
   }
 
   .site-breadcrumb {
@@ -126,7 +124,7 @@
   }
 
   .site-detail-title h2 {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 700;
   }
 
@@ -153,7 +151,6 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    box-shadow: var(--shadow-sm);
   }
 
   .outline-group-label {
@@ -194,15 +191,16 @@
   }
 
   .outline-btn.active {
-    background: var(--surface-subtle);
-    color: var(--text-primary);
-    font-weight: 700;
-    border-color: var(--border);
+    background: var(--brand-accent-soft);
+    color: var(--brand-accent-text);
+    font-weight: 600;
+    border-color: var(--brand-accent-border);
   }
 
   .outline-count {
     font-size: 11px;
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     padding: 1px 6px;
     border-radius: var(--radius-pill);
     background: var(--surface-muted);
@@ -210,8 +208,8 @@
   }
 
   .outline-btn.active .outline-count {
-    background: var(--brand-accent-soft);
-    color: var(--brand-accent);
+    background: var(--surface);
+    color: var(--brand-accent-text);
   }
 
   .editor-workspace {
@@ -227,7 +225,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     padding: 20px;
-    box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -256,7 +253,7 @@
 
   /* Collapsible Repeatable Record Cards */
   .record-card {
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--surface-muted);
     overflow: hidden;
@@ -359,7 +356,7 @@
 
   .asset-card {
     background: var(--surface-muted);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     padding: 14px;
     display: flex;
@@ -687,7 +684,7 @@
 
   .member-card {
     background: var(--surface-muted);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     padding: 14px 16px;
     display: flex;
@@ -747,6 +744,7 @@
 
   .audit-time {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
     color: var(--text-tertiary);
     white-space: nowrap;
@@ -773,7 +771,6 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    box-shadow: var(--shadow-sm);
   }
 
   .water-unit-bar-left {
@@ -803,7 +800,6 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    box-shadow: var(--shadow-sm);
   }
 
   .water-stat-label {
@@ -816,6 +812,7 @@
     font-size: 24px;
     font-weight: 700;
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     line-height: 1.2;
     color: var(--text-primary);
   }
@@ -909,6 +906,7 @@
 
   .water-coord-cell {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: 12px;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -928,6 +926,7 @@
 
   .water-meta-time {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
     white-space: nowrap;
   }

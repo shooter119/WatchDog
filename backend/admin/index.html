@@ -3,27 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F4F6F9">
   <title>火场智控 · 资料管理与危化品中台</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/assets/fire-control-mark.svg">
   <link rel="stylesheet" href="/admin/css/main.css">
 </head>
 <body>
+<a href="#main-content" class="skip-link">跳至主内容</a>
 
 <!-- 扫码登录视图 -->
 <section id="login" class="login-view" aria-label="管理员扫码登录">
+  <div class="login-topbar">
+    <button id="login-toggle-theme" type="button" class="theme-chip" data-theme-toggle title="切换昼白/暗曜主题" aria-label="切换昼白或暗曜主题">
+      <svg class="theme-icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+      </svg>
+      <svg class="theme-icon-moon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+      </svg>
+      <span data-theme-label>昼白指挥</span>
+    </button>
+  </div>
+
   <div class="login-card">
     <div class="login-brand">
-      <div class="brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="42" height="42">
+          <rect x="24" y="24" width="464" height="464" rx="108" fill="currentColor"></rect>
+          <path fill="#FFFFFF" d="M120 120h116v44h-72v72h-44zM392 120v116h-44v-72h-72v-44zM120 392V276h44v72h72v44zM392 392H276v-44h72v-72h44z"></path>
+          <path fill="#FFFFFF" d="M256 196 316 256 256 316 196 256Z"></path>
         </svg>
       </div>
       <div class="brand-text">
-        <h1>火场智控 · 管理控制台</h1>
-        <span class="brand-badge">Admin</span>
+        <div class="brand-title-row">
+          <h1>火场智控</h1>
+          <span class="brand-badge">管理控制台</span>
+        </div>
+        <p class="login-desc">救援现场安全管控 · 重点单位档案与危化品处置中台</p>
       </div>
     </div>
-
-    <p class="login-desc">救援现场安全管控 · 重点单位档案与危化品处置中台</p>
 
     <div id="login-error" class="inline-alert inline-alert-danger" role="alert" hidden></div>
 
@@ -32,7 +51,13 @@
         <div id="qr" class="qr-frame" aria-label="登录二维码"></div>
         <div id="qr-expired" class="qr-expired-overlay" hidden>
           <p class="qr-expired-title">二维码已失效</p>
-          <button id="qr-overlay-refresh" type="button" class="btn btn-primary btn-sm">点击重新生成</button>
+          <button id="qr-overlay-refresh" type="button" class="btn btn-overlay-action btn-sm">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+              <path d="M21 3v6h-6"></path>
+            </svg>
+            <span>重新生成二维码</span>
+          </button>
         </div>
       </div>
       <div class="qr-meta">
@@ -41,7 +66,13 @@
       </div>
     </div>
 
-    <button id="refresh" type="button" class="btn btn-secondary btn-block">刷新二维码</button>
+    <button id="refresh" type="button" class="btn btn-secondary btn-block">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+        <path d="M21 3v6h-6"></path>
+      </svg>
+      <span>刷新二维码</span>
+    </button>
 
     <ol class="login-steps">
       <li class="step-item">
@@ -58,7 +89,7 @@
       </li>
     </ol>
 
-    <p class="login-tip">二维码两分钟内有效，仅限已授权的平台或单位管理员登录</p>
+    <p class="login-tip">二维码两分钟内有效 · 仅限已授权的平台或单位管理员登录</p>
   </div>
 </section>
 
@@ -66,64 +97,77 @@
 <div id="workspace" class="workspace-layout" hidden>
   <aside class="sidebar" aria-label="主导航">
     <div class="sidebar-header">
-      <div class="brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>
+      <div class="brand-mark brand-mark-sm" aria-hidden="true">
+        <svg viewBox="0 0 512 512" width="32" height="32">
+          <rect x="24" y="24" width="464" height="464" rx="108" fill="currentColor"></rect>
+          <path fill="#FFFFFF" d="M120 120h116v44h-72v72h-44zM392 120v116h-44v-72h-72v-44zM120 392V276h44v72h72v44zM392 392H276v-44h72v-72h44z"></path>
+          <path fill="#FFFFFF" d="M256 196 316 256 256 316 196 256Z"></path>
         </svg>
       </div>
       <div class="sidebar-title">
         <strong>火场智控</strong>
-        <span class="sidebar-tag">管理中台</span>
+        <span class="sidebar-tag">指挥资料中台</span>
       </div>
     </div>
 
     <nav class="sidebar-nav" aria-label="系统功能导航">
       <button id="show-sites" type="button" class="nav-item active" data-route="sites">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
-          <path d="M9 22v-4h6v4"></path>
-          <path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"></path>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"></path>
+          <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"></path>
+          <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"></path>
+          <path d="M10 6h4M10 10h4M10 14h4M10 18h4"></path>
         </svg>
         <span>重点单位资料</span>
       </button>
 
       <button id="show-panos" type="button" class="nav-item" data-route="panos">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="2" y1="12" x2="22" y2="12"></line>
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5"></circle>
+          <ellipse cx="12" cy="12" rx="4.2" ry="9.5"></ellipse>
+          <path d="M2.5 12h19"></path>
         </svg>
         <span>360° 全景漫游</span>
       </button>
 
       <button id="show-hazmats" type="button" class="nav-item" data-route="hazmats">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10 2v7.31M14 9.3V2M8.5 2h7"></path>
-          <path d="M14 9.3a6.5 6.5 0 1 1-4 0"></path>
-          <path d="M5.52 16h12.96"></path>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 3h6"></path>
+          <path d="M10 3v6.2L4.6 18.4A2 2 0 0 0 6.3 21h11.4a2 2 0 0 0 1.7-2.6L14 9.2V3"></path>
+          <path d="M7.5 15h9"></path>
         </svg>
         <span>危化品速查库</span>
       </button>
 
       <button id="show-water-sources" type="button" class="nav-item" data-route="water-sources">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"></path>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2.7 6.3 9.2a7.5 7.5 0 1 0 11.4 0Z"></path>
+          <path d="M9.5 15.5a3 3 0 0 0 3 3"></path>
         </svg>
         <span>水源管理</span>
       </button>
 
       <button id="show-permissions" type="button" class="nav-item" data-route="access" hidden>
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+          <path d="m9 12 2 2 4-4"></path>
         </svg>
         <span>后台授权与审计</span>
       </button>
     </nav>
 
     <div class="sidebar-footer">
-      <button id="toggle-theme" type="button" class="theme-toggle" title="切换白昼/暗夜指挥室主题">
-        <span id="theme-icon" aria-hidden="true">☀</span>
-        <span id="theme-label">白昼指挥</span>
+      <button id="toggle-theme" type="button" class="theme-toggle" data-theme-toggle title="切换昼白/暗曜主题">
+        <span id="theme-icon" class="theme-icon-wrap" aria-hidden="true">
+          <svg class="theme-icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="theme-icon-moon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </span>
+        <span id="theme-label" data-theme-label>昼白指挥</span>
       </button>
       <div class="system-status" id="conn-status" title="后台会话连接状态">
         <span class="status-dot" id="conn-dot"></span>
@@ -160,7 +204,7 @@
       <button id="network-retry" type="button" class="btn btn-secondary btn-xs">立即重试</button>
     </div>
 
-    <main class="content-body">
+    <main id="main-content" class="content-body" tabindex="-1">
       <section id="site-manager" aria-label="重点单位资料"></section>
       <section id="hazmat-manager" aria-label="危化品速查库" hidden></section>
       <section id="water-source-manager" aria-label="水源管理" hidden></section>

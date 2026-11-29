@@ -59,6 +59,7 @@ export function createLoginView({ session, onLoginSuccess }) {
       countdownEl.hidden = false;
     }
     if (qrExpiredOverlay) qrExpiredOverlay.hidden = false;
+    if (refreshBtn) refreshBtn.hidden = true;
   }
 
   function startCountdown(deadlineAt, currentGen) {
@@ -129,6 +130,7 @@ export function createLoginView({ session, onLoginSuccess }) {
     stopTimersAndRequests();
     setInlineError('');
     if (qrExpiredOverlay) qrExpiredOverlay.hidden = true;
+    if (refreshBtn) refreshBtn.hidden = false;
     if (countdownEl) {
       countdownEl.hidden = true;
       countdownEl.classList.remove('expiring');
@@ -172,6 +174,7 @@ export function createLoginView({ session, onLoginSuccess }) {
       if (stateEl) stateEl.textContent = '二维码获取失败';
       setInlineError(err?.message || '无法生成登录二维码，请检查网络后重试');
       if (qrExpiredOverlay) qrExpiredOverlay.hidden = false;
+      if (refreshBtn) refreshBtn.hidden = true;
     } finally {
       if (currentGen === generation && refreshBtn) {
         refreshBtn.disabled = false;
@@ -193,13 +196,17 @@ export function createLoginView({ session, onLoginSuccess }) {
     setInlineError('');
     if (qrBox) qrBox.replaceChildren();
     if (qrExpiredOverlay) qrExpiredOverlay.hidden = true;
+    if (refreshBtn) refreshBtn.hidden = false;
     if (countdownEl) {
       countdownEl.hidden = true;
       countdownEl.textContent = '';
       countdownEl.classList.remove('expiring');
     }
     if (stateEl) stateEl.textContent = '';
-    if (refreshBtn) refreshBtn.disabled = false;
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.hidden = false;
+    }
     if (loginSection) loginSection.hidden = true;
   }
 

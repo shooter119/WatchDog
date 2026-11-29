@@ -1,7 +1,7 @@
 # WatchDog Management Admin Web (`backend/admin`)
 
 ## Overview
-重点单位档案、360° 全景漫游、危化品速查库、大队水源台账与后台授权审计的 Web 管理控制台前端模块。采用零构建原生 ES Modules + CSS `@layer` 分层架构，视觉令牌对齐火场智控官方 `AppPalette`（支持白昼指挥 / 暗夜指挥室双主题切换），内嵌自托管 Pannellum 2.5.7 360° 全景渲染引擎。
+重点单位档案、360° 全景漫游、危化品速查库、大队水源台账与后台授权审计的 Web 管理控制台前端模块。采用零构建原生 ES Modules + CSS `@layer` 分层架构，视觉令牌全面对齐火场智控官方 **Design System v3.0**（支持昼白指挥 `daylight` / 暗曜指挥 `night-tactical` 双主题切换与官方几何品牌标志 `assets/fire-control-mark.svg`），内嵌自托管 Pannellum 2.5.7 360° 全景渲染引擎。
 
 ## Interface
 - **入口页面**:

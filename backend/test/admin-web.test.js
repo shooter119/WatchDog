@@ -100,9 +100,14 @@ test('CSS 与 HTML 壳体强约束：[hidden] 显式隐藏、扫码落地页存�
 
   const indexHtml = fs.readFileSync(path.join(adminDir, 'index.html'), 'utf8');
   assert.match(indexHtml, /href="\/admin\/css\/main\.css"/);
+  assert.match(indexHtml, /href="\/admin\/assets\/fire-control-mark\.svg"/);
   assert.match(indexHtml, /<script type="module" src="\/admin\/js\/main\.js"><\/script>/);
   assert.match(indexHtml, /id="login"/);
   assert.match(indexHtml, /id="workspace"[^>]*hidden/);
+  assert.match(baseCss, /prefers-reduced-motion:\s*reduce/i);
+  const componentsCss = fs.readFileSync(path.join(adminDir, 'css', 'components.css'), 'utf8');
+  assert.match(componentsCss, /overscroll-behavior:\s*contain/i);
+  assert.equal(fs.existsSync(path.join(adminDir, 'assets', 'fire-control-mark.svg')), true);
 
   const scanHtml = fs.readFileSync(path.join(adminDir, 'scan.html'), 'utf8');
   assert.match(scanHtml, /火场智控/);
