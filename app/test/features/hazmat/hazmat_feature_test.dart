@@ -90,9 +90,30 @@ void main() {
       addTearDown(store.dispose);
 
       await store.initialize();
+      expect(store.totalCount, 180);
       await store.setWaterFilter('forbidden');
       expect(store.results, isNotEmpty);
       expect(store.results.every((item) => item.isWaterForbidden), isTrue);
+    });
+
+    test('云端同步接口异常时静默回退本地 180 种内置危化品且检索正常', () async {
+      final failingGateway = HazmatGateway(
+        syncHazmats: ({int since = 0, int limit = 500}) async {
+          throw Exception('network unreachable');
+        },
+        generateHazmatAiCard: (_) async => const HazmatAiResult(found: false),
+      );
+      final store = HazmatStore(gateway: failingGateway);
+      addTearDown(store.dispose);
+
+      await store.initialize();
+      expect(store.loadingLocal, isFalse);
+      expect(store.syncedFromServer, isFalse);
+      expect(store.totalCount, 180);
+
+      await store.updateQuery('1075');
+      expect(store.activeItem, isNotNull);
+      expect(store.activeItem!.nameCn, '液化石油气');
     });
   });
 

@@ -11,7 +11,7 @@
   - 核心功能：从 VPS 远程拉取 PostgreSQL 归档转储包（`pg_dump -Fc`）、`/app/data` 私有文件卷与 `latest.json`，双向哈希比对并解压校验 TOC 成员，安全留存于外部目录 `~/WatchDog-backups`。
 - **管理后台部署与验收**: [`deploy-key-sites.sh`](./deploy-key-sites.sh), [`verify-key-sites.mjs`](./verify-key-sites.mjs)
   - 核心功能：灰度构建、Caddyfile 原地热重载、端点匿名安全性核验与回滚保护。
-- **危化品与模式生成工具**: [`generate-hazmat-samples.js`](./generate-hazmat-samples.js), [`generate-key-site-schema.mjs`](./generate-key-site-schema.mjs)
+- **模式生成工具**: [`generate-key-site-schema.mjs`](./generate-key-site-schema.mjs)
 
 ## Invariants
 - `[scripts:gate-strictly-enforced]`：`release.sh` 默认执行 fail 0 严格门禁；绝不允许绕过质量检查擅自发布版本。

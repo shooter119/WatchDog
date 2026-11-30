@@ -46,9 +46,9 @@ void main() {
     }
   });
 
-  test('初始化内置种子库包含 65 种以上常见危化品及核心 UN 编号', () async {
+  test('初始化内置种子库准确包含 180 种常见危化品及核心 UN 编号', () async {
     final total = await store.countAll();
-    expect(total, greaterThanOrEqualTo(65));
+    expect(total, 180);
 
     final un1075 = await store.search(query: '1075');
     expect(un1075, isNotEmpty);
@@ -144,6 +144,47 @@ void main() {
     expect(summary2.deleted, 1);
     expect(await store.getLastSyncAt(), 1700000200000);
     expect(await store.search(query: '9999'), isEmpty);
+  });
+
+  test('后台修改同 ID 种子记录并新增危化品后，同步覆盖生效且总数递增', () async {
+    final api = _FakeSyncApi();
+    api.onSync = (since) {
+      return HazmatSyncResult(
+        serverTime: 1700000300000,
+        items: const [
+          HazmatItem(
+            id: 'seed-1075',
+            nameCn: '液化石油气',
+            unNumber: '1075',
+            dangerCategory: '第2.1类 易燃气体',
+            waterReactivity: 'normal',
+            isolationDistance: '后台修订：初期隔离 150m，BLEVE 疏散 1800m',
+            updatedAt: 1700000300000,
+            source: 'server',
+          ),
+          HazmatItem(
+            id: 'custom-new-181',
+            nameCn: '大队新增特种溶剂',
+            unNumber: '9981',
+            dangerCategory: '第3类 易燃液体',
+            waterReactivity: 'normal',
+            updatedAt: 1700000300001,
+            source: 'server',
+          ),
+        ],
+      );
+    };
+
+    await store.syncFromServer(api);
+    expect(await store.countAll(), 181);
+
+    final hits1075 = await store.search(query: '1075');
+    expect(hits1075.first.isolationDistance, contains('后台修订'));
+    expect(hits1075.first.source, 'server');
+
+    final customHits = await store.search(query: '9981');
+    expect(customHits.length, 1);
+    expect(customHits.first.nameCn, '大队新增特种溶剂');
   });
 
   test('formatShareText 输出纯文本处置要点并在 AI 来源时附带警示', () {

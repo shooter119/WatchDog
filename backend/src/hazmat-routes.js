@@ -44,7 +44,7 @@ function createHazmatAdminRouter(hazmats, auth = null) {
 
   // 列表与检索
   router.get('/', wrap(async (req, res) => {
-    const limit = safeLimit(req.query.limit, 50, 100);
+    const limit = safeLimit(req.query.limit, 50, 200);
     const offset = safeOffset(req.query.offset);
     const result = await hazmats.list({
       query: req.query.q || req.query.query,
@@ -86,13 +86,15 @@ function createHazmatAdminRouter(hazmats, auth = null) {
     res.status(201).json({ item });
   }));
 
-  // 编辑更新
-  router.put('/:id', wrap(async (req, res) => {
+  // 编辑更新（同时支持 PUT / PATCH）
+  const updateHandler = wrap(async (req, res) => {
     const actorId = req.admin?.id || null;
     const item = await hazmats.update(req.params.id, req.body || {}, actorId);
     await recordAudit(actorId, 'hazmat_updated', item.id);
     res.json({ item });
-  }));
+  });
+  router.put('/:id', updateHandler);
+  router.patch('/:id', updateHandler);
 
   // 删除 (软删除)
   router.delete('/:id', wrap(async (req, res) => {
@@ -127,7 +129,7 @@ function createHazmatAppRouter(hazmats, options = {}) {
 
   // 移动端/现场检索
   router.get('/', wrap(async (req, res) => {
-    const limit = safeLimit(req.query.limit, 20, 100);
+    const limit = safeLimit(req.query.limit, 20, 200);
     const offset = safeOffset(req.query.offset);
     const result = await hazmats.list({
       query: req.query.q || req.query.query,

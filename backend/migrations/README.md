@@ -16,6 +16,9 @@
   - `017_hazardous_chemicals.sql`: 危化品速查表与 UN 编号索引
   - `018_external_incidents.sql`: 外部官方派警原始数据融合与 AI 重组结果缓存表 (`external_incidents`)
   - `019_water_sources.sql`: 大队级自建水源库表 (`water_sources`)，含三类水源与取水方式 CHECK 约束及活跃/回收站/导入幂等部分索引
+  - `020_note_media.sql`: 随手记媒体附件表
+  - `021_admin_handoff_tickets.sql`: 管理台扫码交接票据表
+  - `022_hazmat_180_seed.sql`: 清理早期 5 条测试占位危化品，全量幂等挂载 App 端 180 种常见危化品标准库
 - **迁移执行器**:
   - `backend/src/postgres-migrator.js`: 导出的 `runMigrations(pool, migrationsDir)` 函数
 
