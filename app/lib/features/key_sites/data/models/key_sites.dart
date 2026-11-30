@@ -1,7 +1,7 @@
 /// 仅保存服务端已发布快照；正文和附件不写入本地持久缓存。
 class KeySiteSummary {
   final String id, name, shortName, address, district, type;
-  final int version, publishedAt;
+  final int version, publishedAt, panoramaCount;
   const KeySiteSummary({
     required this.id,
     required this.name,
@@ -11,7 +11,22 @@ class KeySiteSummary {
     this.type = '',
     required this.version,
     this.publishedAt = 0,
+    this.panoramaCount = 0,
   });
+
+  static int _parseNonNegativeInt(Object? raw) {
+    if (raw is int) return raw > 0 ? raw : 0;
+    if (raw is num) {
+      final value = raw.toInt();
+      return value > 0 ? value : 0;
+    }
+    if (raw is String) {
+      final value = int.tryParse(raw.trim());
+      return (value != null && value > 0) ? value : 0;
+    }
+    return 0;
+  }
+
   factory KeySiteSummary.fromJson(Map<String, dynamic> json) => KeySiteSummary(
     id: json['id'].toString(),
     name: json['name']?.toString() ?? '',
@@ -21,6 +36,9 @@ class KeySiteSummary {
     type: json['site_type']?.toString() ?? '',
     version: (json['published_version'] as num?)?.toInt() ?? 0,
     publishedAt: (json['published_at'] as num?)?.toInt() ?? 0,
+    panoramaCount: _parseNonNegativeInt(
+      json['panoramaCount'] ?? json['panorama_count'],
+    ),
   );
 }
 

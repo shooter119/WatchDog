@@ -334,3 +334,64 @@ export function buildPublishPayload({ revision, profileRevision, confirmPlatform
     confirmPlatformSharing: Boolean(confirmPlatformSharing),
   };
 }
+
+/**
+ * 提取 maps 条目中全部已关联的附件 ID 集合。
+ */
+export function extractLinkedMapAttachmentIds(mapsEntries) {
+  const ids = new Set();
+  for (const entry of mapsEntries || []) {
+    if (!entry || typeof entry !== 'object') continue;
+    for (const src of entry.sources || []) {
+      const id = String(src?.attachmentId ?? '').trim();
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * 查找当前单位中已就绪（status === 'ready'）且含 metadata.panorama、
+ * 但尚未被 maps 任何条目引用的 360° 全景附件。
+ */
+export function findUnlinkedReadyPanoramas(attachments, mapsEntries) {
+  const linkedIds = extractLinkedMapAttachmentIds(mapsEntries);
+  return (attachments || []).filter(
+    (file) => file
+      && file.module === 'maps'
+      && file.status === 'ready'
+      && Boolean(file.metadata?.panorama)
+      && !linkedIds.has(String(file.id || '')),
+  );
+}
+
+/**
+ * 由全景文件名推导默认条目标题与机位名（去扩展名，空则回退「360° 全景」）。
+ */
+export function derivePanoramaEntryTitle(filename) {
+  const raw = String(filename ?? '').trim();
+  if (!raw) return '360° 全景';
+  const base = raw.replace(/\.[^.\s/\\]+$/, '').trim();
+  return base || raw;
+}
+
+/**
+ * 根据全景附件构造一条已关联该全景的编辑器 maps 记录模型。
+ */
+export function createPanoramaRecordFromAttachment(attachment) {
+  const title = derivePanoramaEntryTitle(attachment?.filename);
+  return {
+    kind: null,
+    title,
+    defaultTitle: '360° 全景',
+    body: '',
+    fields: {},
+    originalSources: [],
+    selectedPanos: [{ attachmentId: String(attachment?.id || ''), paragraph: title }],
+    flatMapAttachmentId: '',
+    flatMapPage: 1,
+    preservedSources: [],
+    removed: false,
+    isBlankTemplate: false,
+  };
+}

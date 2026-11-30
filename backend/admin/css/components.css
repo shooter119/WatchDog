@@ -771,5 +771,13 @@
     .modal-overlay {
       padding: 8px;
     }
+
+    .modal-footer {
+      flex-wrap: wrap;
+    }
+
+    .modal-footer .btn {
+      flex: 1 1 auto;
+    }
   }
 }

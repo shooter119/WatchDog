@@ -33,6 +33,8 @@ export function createAttachmentsPanel({
   limits,
   getAttachments,
   getTasks,
+  getLinkedAttachmentIds,
+  onQuickAddPanorama,
   onAssetsUpdated,
 }) {
   const isMaps = module === 'maps';
@@ -78,10 +80,16 @@ export function createAttachmentsPanel({
 
     emptyHint.hidden = true;
     const hasPending = all.some((f) => f.status === 'queued' || f.status === 'processing');
+    const linkedIds = isMaps && typeof getLinkedAttachmentIds === 'function'
+      ? getLinkedAttachmentIds()
+      : null;
 
     assetsGrid.replaceChildren(
       ...all.map((file) => {
         const isPano = Boolean(file.metadata?.panorama);
+        const isReadyPano = isMaps && file.status === 'ready' && isPano;
+        const isLinked = isReadyPano && linkedIds ? linkedIds.has(String(file.id || '')) : false;
+        const isUnlinkedReadyPano = isReadyPano && linkedIds !== null && !isLinked;
         const [statusLabel, statusCls] = STATUS_BADGE[file.status] || [file.status || '未知', 'pill-neutral'];
         const task = taskByAtt.get(file.id);
         const metaParts = [
@@ -102,6 +110,17 @@ export function createAttachmentsPanel({
                 },
               }, '全屏预览 360°'),
             );
+            if (isUnlinkedReadyPano && typeof onQuickAddPanorama === 'function') {
+              actions.push(
+                el('button', {
+                  type: 'button',
+                  className: 'btn btn-secondary btn-xs',
+                  onClick: () => {
+                    onQuickAddPanorama(file);
+                  },
+                }, '一键添加为全景条目'),
+              );
+            }
           } else {
             actions.push(
               createAsyncButton('下载原件', 'btn btn-secondary btn-xs', async () => {
@@ -142,14 +161,21 @@ export function createAttachmentsPanel({
           ? mapErrorMessage(task?.error_code, task?.error_code ? `处理失败（${task.error_code}）` : '处理失败，请检查文件格式后重试')
           : '';
 
+        const statusBadges = [el('span', { className: `pill ${statusCls}` }, statusLabel)];
+        if (isUnlinkedReadyPano) {
+          statusBadges.push(el('span', { className: 'pill pill-caution' }, '未关联条目（App 不可见）'));
+        } else if (isReadyPano && isLinked) {
+          statusBadges.push(el('span', { className: 'pill pill-info' }, '已关联条目'));
+        }
+
         return el(
           'div',
-          { className: 'asset-card' },
+          { className: `asset-card${isUnlinkedReadyPano ? ' asset-card-unlinked' : ''}` },
           el(
             'div',
             { className: 'asset-card-head' },
             el('span', { className: 'asset-filename' }, file.filename || '未命名文件'),
-            el('span', { className: `pill ${statusCls}` }, statusLabel),
+            el('div', { className: 'asset-card-badges' }, ...statusBadges),
           ),
           el('div', { className: 'asset-meta' }, metaParts.join(' · ')),
           errorReason ? el('div', { className: 'asset-error' }, errorReason) : null,

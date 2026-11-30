@@ -1,7 +1,7 @@
 import { createAsyncButton, el, encodePath, formatDate } from '../../core/dom.js';
 import { apiRequest } from '../../core/api.js';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../../core/draft-store.js';
-import { confirmDialog } from '../../ui/modal.js';
+import { confirmDialog, openModal } from '../../ui/modal.js';
 import { toast } from '../../ui/toast.js';
 import { createAttachmentsPanel } from './attachments.js';
 import { openSiteHistoryModal } from './history.js';
@@ -10,6 +10,9 @@ import {
   buildOutlineGroups,
   buildPublishPayload,
   countOutlineSection,
+  createPanoramaRecordFromAttachment,
+  extractLinkedMapAttachmentIds,
+  findUnlinkedReadyPanoramas,
   getFieldLabel,
   getFieldsForRecord,
   isKindRepeatable,
@@ -122,10 +125,20 @@ export function renderSiteEditorView({
     onSetDirty(isDirty);
   }
 
+  function getEffectiveMapsEntries() {
+    if (activeModule === 'maps') {
+      return serializeModuleEntries('maps', allModuleRecords);
+    }
+    return Array.isArray(content.maps) ? content.maps : [];
+  }
+
   function markDirtyAndPersist() {
     setLocalDirty(true);
     saveLocalDraft(site.id, activeModule, draft.revision, serializeModuleEntries(activeModule, allModuleRecords));
     updateStickyStatus();
+    if (activeModule === 'maps') {
+      attachmentsPanel?.refresh();
+    }
   }
 
   // Header
@@ -252,6 +265,9 @@ export function renderSiteEditorView({
             renderRecordsArea();
             setLocalDirty(true);
             updateStickyStatus();
+            if (activeModule === 'maps') {
+              attachmentsPanel?.refresh();
+            }
             toast.info('已恢复本地草稿缓存，请核对后点击「保存草稿」');
           },
         }, '恢复草稿'),
@@ -658,7 +674,79 @@ export function renderSiteEditorView({
     }
   });
 
+  function promptUnlinkedPanoramas(unlinkedPanos) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (choice) => {
+        if (settled) return;
+        settled = true;
+        modal.close();
+        resolve(choice);
+      };
+
+      const maxShown = 5;
+      const shownNames = unlinkedPanos.slice(0, maxShown).map((f) => f.filename || '未命名全景图');
+      const extraCount = unlinkedPanos.length - shownNames.length;
+      const listNode = el(
+        'ul',
+        { className: 'pano-guard-list' },
+        ...shownNames.map((name) => el('li', null, name)),
+        extraCount > 0 ? el('li', { className: 'muted' }, `以及其余 ${extraCount} 张全景图…`) : null,
+      );
+
+      const modal = openModal({
+        title: '存在未关联的 360° 全景图',
+        size: 'sm',
+        body: el(
+          'div',
+          { className: 'pano-guard-body' },
+          el(
+            'p',
+            null,
+            `当前有 ${unlinkedPanos.length} 张已就绪的 360° 全景图尚未关联到「地图与 360° 全景」条目，直接发布将不会在 App 端显示。`,
+          ),
+          listNode,
+        ),
+        footer: [
+          el('button', {
+            type: 'button',
+            className: 'btn btn-danger-outline',
+            onClick: () => finish('publish'),
+          }, '仍要发布'),
+          el('button', {
+            type: 'button',
+            className: 'btn btn-primary',
+            onClick: () => finish('goto-maps'),
+          }, '取消并去关联'),
+        ],
+        onClose: () => {
+          if (!settled) {
+            settled = true;
+            resolve('cancel');
+          }
+        },
+      });
+    });
+  }
+
   const publishBtn = createAsyncButton('发布到 App', 'btn btn-secondary btn-sm', async () => {
+    const unlinkedPanos = findUnlinkedReadyPanoramas(current.attachments || [], getEffectiveMapsEntries());
+    if (unlinkedPanos.length > 0) {
+      const choice = await promptUnlinkedPanoramas(unlinkedPanos);
+      if (choice === 'goto-maps') {
+        if (activeModule === 'maps') {
+          const target = attachmentsPanel?.element || sectionCard;
+          if (target && typeof target.scrollIntoView === 'function') {
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        } else {
+          onSelectSection('module:maps');
+        }
+        return;
+      }
+      if (choice !== 'publish') return;
+    }
+
     let targetRevision = draft.revision;
     if (isDirty) {
       const saveFirst = await confirmDialog({
@@ -718,13 +806,34 @@ export function renderSiteEditorView({
       limits,
       getAttachments: () => current.attachments || [],
       getTasks: () => current.tasks || [],
+      getLinkedAttachmentIds: activeModule === 'maps'
+        ? () => extractLinkedMapAttachmentIds(getEffectiveMapsEntries())
+        : null,
+      onQuickAddPanorama: activeModule === 'maps'
+        ? (file) => {
+          const linkedIds = extractLinkedMapAttachmentIds(getEffectiveMapsEntries());
+          if (linkedIds.has(String(file.id || ''))) {
+            attachmentsPanel?.refresh();
+            return;
+          }
+          const nextRec = createPanoramaRecordFromAttachment(file);
+          allModuleRecords.push(nextRec);
+          markDirtyAndPersist();
+          renderRecordsArea();
+          const lastCard = recordsContainer.lastElementChild;
+          if (lastCard && typeof lastCard.scrollIntoView === 'function') {
+            lastCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+          toast.success(`已添加「${nextRec.title}」全景条目，请点击底部「保存草稿」并「发布到 App」`, 4500);
+        }
+        : null,
       onAssetsUpdated: (nextAttachments, nextTasks) => {
         const prevReadyCount = (current.attachments || []).filter((a) => a.status === 'ready').length;
         current.attachments = nextAttachments;
         current.tasks = nextTasks;
         const nextReadyCount = nextAttachments.filter((a) => a.status === 'ready').length;
         // Only refresh source selectors if a new attachment became ready and user isn't mid-edit
-        if (activeModule === 'maps' && nextReadyCount !== prevReadyCount && !dirty) {
+        if (activeModule === 'maps' && nextReadyCount !== prevReadyCount && !isDirty) {
           renderRecordsArea();
         }
       },

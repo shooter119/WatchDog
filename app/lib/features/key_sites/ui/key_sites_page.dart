@@ -209,6 +209,17 @@ class _KeySiteListBodyState extends State<_KeySiteListBody> {
                         ),
                       ),
                     ],
+                    if (site.panoramaCount > 0) ...<Widget>[
+                      const SizedBox(height: DsSpacing.xs),
+                      StatusPill(
+                        key: ValueKey<String>('key-site-pano-badge-${site.id}'),
+                        status: DsStatus.neutral,
+                        icon: DsIcons.compass,
+                        label: site.panoramaCount == 1
+                            ? '360° 全景'
+                            : '360° · ${site.panoramaCount}',
+                      ),
+                    ],
                   ],
                 ),
               ),

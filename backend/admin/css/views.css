@@ -364,11 +364,47 @@
     gap: 10px;
   }
 
+  .asset-card-unlinked {
+    border-color: var(--caution-border, var(--caution-text));
+    background: var(--caution-surface, var(--surface-muted));
+  }
+
   .asset-card-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .asset-card-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .pano-guard-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-primary);
+  }
+
+  .pano-guard-list {
+    margin: 0;
+    padding: 10px 14px 10px 26px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-muted);
+    font-size: 13px;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    word-break: break-all;
   }
 
   .asset-filename {
@@ -1033,7 +1069,8 @@
       width: 100%;
     }
 
-    .members-grid {
+    .members-grid,
+    .asset-grid {
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
     }
 
