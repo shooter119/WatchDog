@@ -1050,9 +1050,26 @@
 
   /* P0 Narrow-screen Overflow Fixes & Compact Sticky Action Bar */
   @media (max-width: 640px) {
+    .toolbar-card {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .toolbar-card .toolbar-actions {
+      width: 100%;
+    }
+
+    .toolbar-card .toolbar-actions .btn {
+      flex: 1 1 auto;
+    }
+
     .filter-group {
       min-width: 0;
       width: 100%;
+      flex: none;
+      gap: 8px;
     }
 
     .filter-group .field-control,
@@ -1063,20 +1080,167 @@
       flex: 1 1 100%;
     }
 
+    .filter-group .btn {
+      flex: 1 1 0;
+    }
+
+    .water-unit-bar {
+      padding: 12px;
+      gap: 8px;
+    }
+
+    .water-unit-bar-left,
+    .water-unit-bar .inline-filter,
+    .section-head .toolbar-actions,
+    .section-head .inline-filter {
+      width: 100%;
+    }
+
+    .inline-filter {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+
     .water-unit-bar .select-control,
+    .section-head .select-sm,
     .pano-check-row input[type="text"] {
       min-width: 0;
       width: 100%;
     }
 
-    .members-grid,
+    .water-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .water-stat-card {
+      padding: 10px 10px;
+      gap: 2px;
+    }
+
+    .water-stat-label {
+      font-size: 11px;
+    }
+
+    .water-stat-value {
+      font-size: 20px;
+    }
+
+    .water-mode-tabs {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .water-mode-tab {
+      min-height: 38px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+
+    .site-row {
+      padding: 14px;
+      gap: 12px;
+    }
+
+    .site-row-actions {
+      width: 100%;
+    }
+
+    .site-row-actions .btn {
+      flex: 1 1 auto;
+    }
+
+    .site-detail-header {
+      padding: 14px;
+      gap: 12px;
+    }
+
+    .site-detail-title h2 {
+      font-size: 17px;
+    }
+
+    .site-detail-header .toolbar-actions {
+      width: 100%;
+    }
+
+    .site-detail-header .toolbar-actions .btn {
+      flex: 1 1 auto;
+    }
+
+    .section-outline {
+      padding: 8px;
+      border-radius: var(--radius-md);
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .outline-btn {
+      min-height: 40px;
+      padding: 8px 12px;
+      scroll-snap-align: center;
+    }
+
+    .editor-workspace {
+      gap: 12px;
+      padding-bottom: 96px;
+    }
+
+    .editor-section-card {
+      padding: 14px;
+    }
+
+    .record-card-summary {
+      padding: 12px;
+    }
+
+    .record-card-body {
+      padding: 12px;
+    }
+
     .asset-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    }
+
+    .members-grid {
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    }
+
+    .member-card {
+      padding: 12px;
+    }
+
+    .member-actions {
+      flex-wrap: wrap;
+    }
+
+    .member-actions .select-sm {
+      min-width: 160px;
+    }
+
+    .pagination-bar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .pagination-info {
+      text-align: center;
+    }
+
+    .pagination-controls {
+      width: 100%;
+    }
+
+    .pagination-controls .btn {
+      flex: 1 1 0;
     }
 
     .sticky-action-bar {
       bottom: 8px;
-      padding: 10px 12px;
+      padding: 10px 10px;
       gap: 8px;
     }
 
@@ -1090,6 +1254,8 @@
 
     .sticky-action-buttons .btn {
       flex: 1 1 0;
+      padding-left: 8px;
+      padding-right: 8px;
     }
   }
 

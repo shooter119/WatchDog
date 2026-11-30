@@ -296,7 +296,20 @@ body.vr-active #scene-bar {
   }
 
   .tool-btn {
-    padding: 8px 11px;
-    font-size: 15px;
+    min-width: 42px;
+    min-height: 40px;
+    justify-content: center;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+
+  .scene-pill {
+    min-height: 38px;
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+
+  #scene-bar {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
 }

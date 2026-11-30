@@ -285,6 +285,7 @@ export function createAttachmentsPanel({
       accept: 'image/jpeg,image/png,image/webp',
       multiple: true,
       title: '上传 360° 全景图（支持多选与拖拽）',
+      mobileTitle: '点击选择手机全景照片（支持多选）',
       subtitle: '要求 2:1 等距柱状投影全景图（JPG/PNG/WebP），自动压缩生成 3D 球面纹理',
       onSelect: (files) => {
         pendingPanoFiles = files;
@@ -303,6 +304,7 @@ export function createAttachmentsPanel({
       accept: '.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp',
       multiple: false,
       title: '上传平面总图 / 楼层图（PDF / Word / 图片）',
+      mobileTitle: '点击选择手机平面图 / 文件',
       subtitle: '上传后自动分页并生成高清晰度地图切片，供下方分项按页关联',
       onSelect: (files) => {
         pendingMapFiles = files;
@@ -330,6 +332,7 @@ export function createAttachmentsPanel({
       accept: '.pdf,.doc,.docx,.jpg,.jpeg,.png',
       multiple: false,
       title: '上传应急预案原件（PDF / Word / 扫描图）',
+      mobileTitle: '点击选择手机预案文件 / 照片',
       subtitle: '后台自动转换并存档，便于指挥端随时查阅',
       onSelect: (files) => {
         pendingDocFiles = files;
