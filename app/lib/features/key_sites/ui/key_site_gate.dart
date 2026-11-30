@@ -44,6 +44,7 @@ class KeySiteGateway {
     required this.fetchKeySite,
     required this.fetchKeySiteImage,
     this.readClientIdentity,
+    this.readSessionToken,
   });
 
   /// 基于 [KeySitesRepository] 构建网关的便捷工厂。
@@ -113,6 +114,7 @@ class KeySiteGateway {
   final int Function() readProtectedDataEpoch;
   final String Function() readServerBaseUrl;
   final Object? Function()? readClientIdentity;
+  final String Function()? readSessionToken;
   final KeySiteRecents recents;
 
   final Future<Map<String, dynamic>> Function() keySiteAccess;

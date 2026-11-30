@@ -16,6 +16,8 @@ import androidx.core.content.FileProvider
 import com.firewatch.watchdog.camera.WatchdogCameraPlugin
 import com.firewatch.watchdog.map.WatchdogMapPlugin
 import com.firewatch.watchdog.map.WatchdogMapViewFactory
+import com.firewatch.watchdog.pano.WatchdogPanoramaPlugin
+import com.firewatch.watchdog.pano.WatchdogPanoramaViewFactory
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -45,6 +47,10 @@ class MainActivity : FlutterActivity() {
         flutterEngine.platformViewsController.registry.registerViewFactory(
             WatchdogMapPlugin.VIEW_TYPE,
             WatchdogMapViewFactory(flutterEngine.dartExecutor.binaryMessenger),
+        )
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            WatchdogPanoramaPlugin.VIEW_TYPE,
+            WatchdogPanoramaViewFactory(flutterEngine.dartExecutor.binaryMessenger),
         )
         cameraPlugin = camera
 

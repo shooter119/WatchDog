@@ -100,6 +100,7 @@ class FieldToolsGateways {
       readProtectedDataEpoch: () => controller.protectedDataEpoch,
       readServerBaseUrl: () => controller.api?.baseUrl ?? '',
       readClientIdentity: () => controller.api,
+      readSessionToken: () => controller.api?.sessionToken ?? '',
       recents: controller.keySiteRecents,
       keySiteAccess: () => _requireKeySiteApi().keySiteAccess(),
       keySiteFilters: () => _requireKeySiteApi().keySiteFilters(),

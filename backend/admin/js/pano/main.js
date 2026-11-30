@@ -27,12 +27,11 @@ const mode = params.get('mode') || (version || hashToken ? 'app' : 'admin');
 let appToken = '';
 if (isBrowser) {
   try {
+    // 清理历史版本遗留的 sessionStorage 令牌；mode=app 仅在内存中保存令牌，离页即销毁。
+    sessionStorage.removeItem(PANO_TOKEN_STORAGE_KEY);
     if (hashToken) {
       appToken = hashToken;
-      sessionStorage.setItem(PANO_TOKEN_STORAGE_KEY, hashToken);
       history.replaceState(null, '', window.location.pathname + window.location.search);
-    } else {
-      appToken = sessionStorage.getItem(PANO_TOKEN_STORAGE_KEY) || '';
     }
   } catch {
     appToken = hashToken;
@@ -382,14 +381,16 @@ export function buildScenesFromSite(siteName, contentMaps, attachments, urlBuild
       const att = readyPanos.get(source.attachmentId);
       if (!att || seen.has(att.id)) continue;
       seen.add(att.id);
+      const filename = String(att.filename || '');
       const label = (source.paragraph && source.paragraph.trim())
         || (entry.sources.length > 1 ? `${entry.title} (${list.length + 1})` : entry.title)
-        || att.filename.replace(/\.[^.]+$/, '');
+        || filename.replace(/\.[^.]+$/, '')
+        || `全景机位 ${list.length + 1}`;
       list.push({
         attachmentId: att.id,
         siteName,
         label,
-        subtitle: areaNote || att.filename,
+        subtitle: areaNote || filename,
         imageUrl: urlBuilder(att.id),
         fallbackImageUrl: fallbackUrlBuilder ? fallbackUrlBuilder(att.id) : '',
         width: Number(att.metadata?.width) || 0,
@@ -401,10 +402,11 @@ export function buildScenesFromSite(siteName, contentMaps, attachments, urlBuild
   for (const att of readyPanos.values()) {
     if (seen.has(att.id)) continue;
     seen.add(att.id);
+    const filename = String(att.filename || '');
     list.push({
       attachmentId: att.id,
       siteName,
-      label: att.filename.replace(/\.[^.]+$/, '') || `全景机位 ${list.length + 1}`,
+      label: filename.replace(/\.[^.]+$/, '') || `全景机位 ${list.length + 1}`,
       subtitle: '未关联分项的草稿全景图',
       imageUrl: urlBuilder(att.id),
       fallbackImageUrl: fallbackUrlBuilder ? fallbackUrlBuilder(att.id) : '',
@@ -451,7 +453,7 @@ async function bootstrap() {
         data.content?.maps || [],
         data.attachments || [],
         (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/panorama.jpg${query}`,
-        (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/page-1.jpg${query}`,
+        (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/pages/1.jpg${query}`,
       );
     } else {
       const response = await fetch(`/api/admin/key-sites/${encodeURIComponent(siteId)}`, {
@@ -471,7 +473,7 @@ async function bootstrap() {
         data.draft?.content?.maps || [],
         data.attachments || [],
         (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/panorama.jpg`,
-        (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/page-1.jpg`,
+        (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/pages/1.jpg`,
       );
     }
 
@@ -498,14 +500,19 @@ async function bootstrap() {
   }
 }
 
-// Release WebGL contexts, Blob URLs, and in-flight requests cleanly on tab/WebView exit
+// Release WebGL contexts, Blob URLs, memory token, and in-flight requests cleanly on tab/WebView exit
 function teardown() {
   loadToken += 1;
   activeAbort?.abort();
+  clearStoredAppToken();
   cleanupViewers();
 }
 
 if (isBrowser) {
+  if (mode === 'app') {
+    const fsBtn = $('btn-fullscreen');
+    if (fsBtn) fsBtn.hidden = true;
+  }
   $('btn-rotate')?.addEventListener('click', () => {
     if (!viewer) return;
     if (autoRotating) {
