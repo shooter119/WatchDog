@@ -463,9 +463,11 @@ test('360度全景支持单重点单位上传多张2:1全景图、压制转换�
   assert.equal(version.version, 1);
   assert.deepEqual(new Set(version.attachment_ids), new Set([att1.id, att2.id]));
 
-  // App authenticated reader can read both published panoramas, unauthenticated is rejected
+  // App authenticated reader can read both published panoramas and /pages/1.jpg fallback preview, unauthenticated is rejected
   const appPano1 = await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/panorama.jpg`, { session: null, member: 'reader' });
   const appPano2 = await request(`/api/key-sites/${site.id}/versions/1/attachments/${att2.id}/panorama.jpg`, { session: null, member: 'reader' });
-  assert.equal(appPano1.status, 200); assert.equal(appPano2.status, 200);
+  const appPreview1 = await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/pages/1.jpg`, { session: null, member: 'reader' });
+  assert.equal(appPano1.status, 200); assert.equal(appPano2.status, 200); assert.equal(appPreview1.status, 200);
   assert.equal((await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/panorama.jpg`, { session: null })).status, 401);
+  assert.equal((await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/pages/1.jpg`, { session: null })).status, 401);
 });

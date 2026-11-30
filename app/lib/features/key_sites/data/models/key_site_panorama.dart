@@ -17,14 +17,34 @@ class KeySitePanoramaScene {
   final int height;
 }
 
-/// 判断附件是否为已就绪的 360° 全景图。
-bool isKeySitePanoramaAttachment(Map<String, dynamic> attachment) {
+/// 判断附件元数据是否标记为 360° 全景图（不限处理状态）。
+///
+/// 仅接受 `metadata['panorama'] == true` 或 `Map`，拒绝 `""`、`0`、`false`、`null` 等假值。
+bool hasKeySitePanoramaMetadata(Map<String, dynamic> attachment) {
   final metadata = attachment['metadata'];
   if (metadata is! Map) return false;
   final pano = metadata['panorama'];
-  if (pano == null || pano == false) return false;
-  final status = attachment['status']?.toString();
+  return pano == true || pano is Map;
+}
+
+/// 判断附件是否为已就绪的 360° 全景图。
+bool isKeySitePanoramaAttachment(Map<String, dynamic> attachment) {
+  if (!hasKeySitePanoramaMetadata(attachment)) return false;
+  final status = attachment['status']?.toString().trim();
   return status == null || status.isEmpty || status == 'ready';
+}
+
+int _parsePositiveInt(Object? raw) {
+  if (raw is int) return raw > 0 ? raw : 0;
+  if (raw is num) {
+    final v = raw.toInt();
+    return v > 0 ? v : 0;
+  }
+  if (raw is String) {
+    final v = int.tryParse(raw.trim());
+    return (v != null && v > 0) ? v : 0;
+  }
+  return 0;
 }
 
 String _stripExtension(String filename) {
@@ -60,14 +80,12 @@ List<KeySitePanoramaScene> extractKeySitePanoramas(KeySiteVersion site) {
     final pano = metadata['panorama'] is Map
         ? metadata['panorama'] as Map
         : const {};
-    final width =
-        (pano['width'] as num?)?.toInt() ??
-        (metadata['width'] as num?)?.toInt() ??
-        0;
-    final height =
-        (pano['height'] as num?)?.toInt() ??
-        (metadata['height'] as num?)?.toInt() ??
-        0;
+    final width = _parsePositiveInt(pano['width']) > 0
+        ? _parsePositiveInt(pano['width'])
+        : _parsePositiveInt(metadata['width']);
+    final height = _parsePositiveInt(pano['height']) > 0
+        ? _parsePositiveInt(pano['height'])
+        : _parsePositiveInt(metadata['height']);
     scenes.add(
       KeySitePanoramaScene(
         attachmentId: id,
@@ -132,7 +150,7 @@ bool isSafePanoramaHttpUri(Uri? uri) {
   return (scheme == 'http' || scheme == 'https') && uri.host.isNotEmpty;
 }
 
-/// 从合法的 http/https 地址提取 `scheme://host[:port]` 同源标识。
+/// 从合法的 http/https 地址提取 `scheme://host[:port]` 同源标识（统一剥离 80/443 默认端口）。
 String? panoramaOriginOf(Uri? uri) {
   if (!isSafePanoramaHttpUri(uri)) return null;
   final scheme = uri!.scheme.toLowerCase();
@@ -146,7 +164,7 @@ String? panoramaOriginOf(Uri? uri) {
   return '$scheme://$host';
 }
 
-/// 构建重点单位 360° 全景查看器 URL（`/admin/pano.html?mode=app&...#token=...`）。
+/// 构建重点单位 360° 全景查看器 URL（仅用于 App 内嵌同源 WebView，严禁外泄至系统浏览器）。
 ///
 /// 仅接受合法 `http`/`https` 服务端基址；非法或含协议注入时返回 `null`。
 Uri? buildKeySitePanoramaUri({

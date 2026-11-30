@@ -101,8 +101,6 @@ class FieldToolsGateways {
       readServerBaseUrl: () => controller.api?.baseUrl ?? '',
       readClientIdentity: () => controller.api,
       readSessionToken: () => controller.api?.sessionToken ?? '',
-      launchExternalUrl: (Uri uri) =>
-          launchUrl(uri, mode: LaunchMode.externalApplication),
       recents: controller.keySiteRecents,
       keySiteAccess: () => _requireKeySiteApi().keySiteAccess(),
       keySiteFilters: () => _requireKeySiteApi().keySiteFilters(),

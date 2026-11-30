@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../design_system/design_system.dart';
 import '../data/models/key_site_panorama.dart';
@@ -62,9 +61,9 @@ typedef KeySitePanoramaSurfaceBuilder =
 /// 重点单位 360° 云全景漫游页：
 ///
 /// - 始终经由 [KeySiteGate] 与 [KeySitePublishedSnapshot] 校验成员权限，认证撤销时立即销毁 WebView；
-/// - 优先通过 App 内嵌原生 WebView（`watchdog/pano_view`）直接承载自托管 Pannellum 2.5.7 渲染引擎，
-///   支持多机位切换、手势拖拽缩放与沉浸全屏；
-/// - 顶部保留「在浏览器中打开」兜底入口，兼顾极端 GPU/WebGL 兼容场景。
+/// - 通过 App 内嵌同源原生 WebView（`watchdog/pano_view`）直接承载自托管 Pannellum 2.5.7 渲染引擎，
+///   严禁将长期 App 主会话令牌传出至系统外部浏览器；
+/// - 支持沉浸全屏、物理返回键优先退出全屏以及系统栏状态可靠恢复。
 class KeySitePanoramaPage extends StatelessWidget {
   const KeySitePanoramaPage({
     super.key,
@@ -118,13 +117,66 @@ class _KeySitePanoramaViewer extends StatefulWidget {
   State<_KeySitePanoramaViewer> createState() => _KeySitePanoramaViewerState();
 }
 
-class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
+class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer>
+    with WidgetsBindingObserver {
   final KeySitePanoramaSurfaceController _surfaceController =
       KeySitePanoramaSurfaceController();
   bool _surfaceReady = false;
   bool _pageLoading = true;
   bool _fullscreen = false;
+  bool _systemUiModified = false;
   String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _restoreSystemUi();
+    _surfaceController.detach();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      if (_fullscreen) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      } else if (_systemUiModified) {
+        _restoreSystemUi();
+      }
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      if (_systemUiModified) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      }
+    }
+  }
+
+  void _restoreSystemUi() {
+    if (!_systemUiModified && !_fullscreen) return;
+    _fullscreen = false;
+    _systemUiModified = false;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+
+  Future<void> _setFullscreen(bool enable) async {
+    if (_fullscreen == enable) return;
+    setState(() {
+      _fullscreen = enable;
+      if (enable) _systemUiModified = true;
+    });
+    if (enable) {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      _systemUiModified = false;
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
+  }
 
   Uri? _resolveViewerUri() {
     final token = widget.gateway.readSessionToken?.call() ?? '';
@@ -136,15 +188,6 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
       incidentId: widget.incidentId,
       sessionToken: token,
     );
-  }
-
-  @override
-  void dispose() {
-    if (_fullscreen) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
-    _surfaceController.detach();
-    super.dispose();
   }
 
   void _onSurfaceReady() {
@@ -174,7 +217,7 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
       if (!mounted) return;
       setState(() {
         _pageLoading = false;
-        _loadError = '无法打开 360° 全景视图：$err';
+        _loadError = '无法打开 360° 全景视图，请重试或通过电脑端管理后台查看（$err）';
       });
     }
   }
@@ -194,44 +237,10 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
       case 'loadError':
         setState(() {
           _pageLoading = false;
-          _loadError =
-              data['message']?.toString().trim().isNotEmpty == true
+          _loadError = data['message']?.toString().trim().isNotEmpty == true
               ? data['message'].toString().trim()
-              : '360° 全景页面加载失败，请重试或在浏览器中打开';
+              : '360° 全景页面加载失败，请重试或通过电脑端管理后台查看';
         });
-    }
-  }
-
-  Future<void> _toggleFullscreen() async {
-    final next = !_fullscreen;
-    setState(() => _fullscreen = next);
-    await SystemChrome.setEnabledSystemUIMode(
-      next ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
-  }
-
-  Future<void> _openInExternalBrowser() async {
-    final uri = _resolveViewerUri();
-    if (!isSafePanoramaHttpUri(uri)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('全景链接无效，无法在浏览器中打开')));
-      return;
-    }
-    final launcher =
-        widget.gateway.launchExternalUrl ??
-        (Uri target) => launchUrl(target, mode: LaunchMode.externalApplication);
-    var launched = false;
-    try {
-      launched = await launcher(uri!);
-    } catch (_) {
-      launched = false;
-    }
-    if (!launched && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('未找到可用的系统浏览器')));
     }
   }
 
@@ -243,6 +252,7 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
     final ds = context.ds;
 
     if (scenes.isEmpty) {
+      _restoreSystemUi();
       return CommandScaffold(
         appBar: AppBar(title: Text('${widget.site.name} · 360° 全景')),
         body: const StatePlaceholder.empty(
@@ -253,6 +263,7 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
     }
 
     if (!hasValidUri) {
+      _restoreSystemUi();
       return CommandScaffold(
         appBar: AppBar(title: Text('${widget.site.name} · 360° 全景')),
         body: const StatePlaceholder.error(
@@ -275,136 +286,128 @@ class _KeySitePanoramaViewerState extends State<_KeySitePanoramaViewer> {
             onBridgeEvent: _onBridgeEvent,
           );
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0C0F14),
-      appBar: _fullscreen
-          ? null
-          : AppBar(
-              title: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    widget.site.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    '360° 全景 · 共 ${scenes.length} 个机位',
-                    style: ds.typography.captionTabular.copyWith(
-                      color: ds.colors.textTertiary,
+    return PopScope(
+      canPop: !_fullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _fullscreen) {
+          _setFullscreen(false);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0C0F14),
+        appBar: _fullscreen
+            ? null
+            : AppBar(
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      widget.site.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
+                    Text(
+                      '360° 全景 · 共 ${scenes.length} 个机位',
+                      style: ds.typography.captionTabular.copyWith(
+                        color: ds.colors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                actions: <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>(
+                      'key-site-pano-fullscreen-btn',
+                    ),
+                    tooltip: '沉浸全屏',
+                    onPressed: () => _setFullscreen(true),
+                    icon: const Icon(DsIcons.fullscreen),
+                  ),
+                  IconButton(
+                    key: const ValueKey<String>('key-site-pano-reload-btn'),
+                    tooltip: '重新加载',
+                    onPressed: () {
+                      if (_surfaceReady) {
+                        _loadPanorama();
+                      }
+                    },
+                    icon: const Icon(DsIcons.refresh),
                   ),
                 ],
               ),
-              actions: <Widget>[
-                IconButton(
-                  key: const ValueKey<String>('key-site-pano-fullscreen-btn'),
-                  tooltip: '沉浸全屏',
-                  onPressed: _toggleFullscreen,
-                  icon: const Icon(DsIcons.fullscreen),
-                ),
-                IconButton(
-                  key: const ValueKey<String>('key-site-pano-reload-btn'),
-                  tooltip: '重新加载',
-                  onPressed: () {
-                    if (_surfaceReady) {
-                      _loadPanorama();
-                    }
-                  },
-                  icon: const Icon(DsIcons.refresh),
-                ),
-                IconButton(
-                  key: const ValueKey<String>('key-site-pano-browser-btn'),
-                  tooltip: '在浏览器中打开',
-                  onPressed: _openInExternalBrowser,
-                  icon: const Icon(DsIcons.externalLink),
-                ),
-              ],
-            ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          surface,
-          if (_pageLoading && _loadError == null)
-            const IgnorePointer(
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          if (_loadError != null)
-            Positioned.fill(
-              child: ColoredBox(
-                color: ds.colors.canvas.withValues(alpha: 0.94),
-                child: Padding(
-                  padding: const EdgeInsets.all(DsSpacing.lg),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      StatePlaceholder.error(
+        body: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            surface,
+            if (_pageLoading && _loadError == null)
+              const IgnorePointer(
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_loadError != null)
+              Positioned.fill(
+                child: ColoredBox(
+                  color: ds.colors.canvas.withValues(alpha: 0.94),
+                  child: Padding(
+                    padding: const EdgeInsets.all(DsSpacing.lg),
+                    child: Center(
+                      child: StatePlaceholder.error(
                         title: '360° 全景加载失败',
-                        reason: _loadError!,
+                        reason: '$_loadError\n请重试或通过电脑端管理后台查看',
                         retryLabel: '重试加载',
                         onRetry: _loadPanorama,
                       ),
-                      const SizedBox(height: DsSpacing.md),
-                      CommandButton(
-                        key: const ValueKey<String>(
-                          'key-site-pano-error-browser-btn',
-                        ),
-                        label: '在浏览器中打开',
-                        icon: DsIcons.externalLink,
-                        variant: CommandButtonVariant.secondary,
-                        onPressed: _openInExternalBrowser,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          if (_fullscreen)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + DsSpacing.sm,
-              right: DsSpacing.md,
-              child: Material(
-                color: const Color(0xCC0C0F14),
-                borderRadius: DsRadius.borderPill,
-                child: InkWell(
-                  key: const ValueKey<String>(
-                    'key-site-pano-exit-fullscreen-btn',
-                  ),
+            // 全屏悬浮按钮置左上角，避开右上角 Pannellum 指南针（.pnlm-compass）。
+            if (_fullscreen)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + DsSpacing.sm,
+                left: DsSpacing.md,
+                child: Material(
+                  color: const Color(0xCC0C0F14),
                   borderRadius: DsRadius.borderPill,
-                  onTap: _toggleFullscreen,
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minHeight: DsSizes.touchTarget,
+                  child: InkWell(
+                    key: const ValueKey<String>(
+                      'key-site-pano-exit-fullscreen-btn',
                     ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: DsSpacing.md,
-                      vertical: DsSpacing.sm,
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          DsIcons.fullscreenExit,
-                          size: DsSizes.iconSm,
-                          color: Colors.white,
-                        ),
-                        SizedBox(width: DsSpacing.xs),
-                        Text(
-                          '退出全屏',
-                          style: TextStyle(
+                    borderRadius: DsRadius.borderPill,
+                    onTap: () => _setFullscreen(false),
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minHeight: DsSizes.touchTarget,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: DsSpacing.md,
+                        vertical: DsSpacing.sm,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            DsIcons.fullscreenExit,
+                            size: DsSizes.iconSm,
                             color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
-                      ],
+                          SizedBox(width: DsSpacing.xs),
+                          Text(
+                            '退出全屏',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -472,7 +475,7 @@ class _KeySitePanoramaAndroidSurfaceState
         child: Padding(
           padding: const EdgeInsets.all(DsSpacing.lg),
           child: Text(
-            '当前平台暂不支持内置 360° 全景视图，请点击右上角「在浏览器中打开」查看',
+            '当前平台暂不支持内置 360° 全景视图，请通过电脑端管理后台查看',
             textAlign: TextAlign.center,
             style: ds.typography.body.copyWith(color: Colors.white70),
           ),

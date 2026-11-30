@@ -274,8 +274,28 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
       (a) => a['id'] == source.attachmentId,
     );
     final attachment = attachments.isEmpty ? null : attachments.first;
-    if (attachment != null && isKeySitePanoramaAttachment(attachment)) {
+    if (attachment != null && hasKeySitePanoramaMetadata(attachment)) {
       final sceneLabel = source.paragraph.trim();
+      final ready = isKeySitePanoramaAttachment(attachment);
+      if (!ready) {
+        final status = attachment['status']?.toString().trim() ?? '';
+        final unavailableLabel = status == 'failed'
+            ? '360° 全景处理失败'
+            : '360° 全景处理中';
+        return CommandButton(
+          key: ValueKey<String>(
+            'key-site-pano-pending-btn-${source.attachmentId}',
+          ),
+          label: sceneLabel.isEmpty
+              ? unavailableLabel
+              : '$unavailableLabel · $sceneLabel',
+          icon: DsIcons.compass,
+          variant: CommandButtonVariant.secondary,
+          size: CommandButtonSize.standard,
+          enabled: false,
+          onPressed: null,
+        );
+      }
       return CommandButton(
         key: ValueKey<String>('key-site-pano-btn-${source.attachmentId}'),
         label: sceneLabel.isEmpty ? '查看 360° 全景' : '查看 360° 全景 · $sceneLabel',

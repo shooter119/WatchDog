@@ -442,10 +442,24 @@ test('前端 ES 模块纯函数：出处保留、地图互斥、危化品无兜�
   assert.equal(scenes[0].width, 8192);
   assert.equal(scenes[1].attachmentId, 'p2');
 
-  // 5b. Pano fallback URLs MUST match /pages/1.jpg route (not /page-1.jpg)
+  // 5b. Pano fallback URLs MUST match /pages/1.jpg route (not /page-1.jpg),
+  // mode=app MUST NOT persist token into sessionStorage, and hides H5 fullscreen button
   const panoMainSource = fs.readFileSync(path.join(adminDir, 'js', 'pano', 'main.js'), 'utf8');
   assert.doesNotMatch(panoMainSource, /\/page-1\.jpg/);
   assert.match(panoMainSource, /\/pages\/1\.jpg/);
+  assert.doesNotMatch(panoMainSource, /sessionStorage\.setItem\(\s*PANO_TOKEN_STORAGE_KEY/);
+  assert.match(panoMainSource, /sessionStorage\.removeItem\(\s*PANO_TOKEN_STORAGE_KEY/);
+  assert.match(panoMainSource, /btn-fullscreen[\s\S]*hidden\s*=\s*true/);
+
+  // 5c. buildScenesFromSite defensively handles missing/null filename
+  const nullNameScenes = panoMain.buildScenesFromSite(
+    '示例单位',
+    [{ title: '', fields: {}, sources: [{ attachmentId: 'p-null' }] }],
+    [{ id: 'p-null', filename: null, status: 'ready', metadata: { panorama: true } }],
+    (id) => `/pano/${id}.jpg`,
+  );
+  assert.equal(nullNameScenes.length, 1);
+  assert.match(nullNameScenes[0].label, /全景机位/);
 
   // 6. SessionStorage draft-store save/load/revision-mismatch/clear
   const mem = new Map();

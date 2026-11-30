@@ -5,11 +5,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,13 +22,16 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import java.io.ByteArrayInputStream
 
 /**
  * 重点单位 360° 云全景原生 WebView 视图插件。
  *
  * 复用系统 Chromium WebView（支持 WebGL / Pannellum 2.5.7）承载自托管 `/admin/pano.html`：
- * - 严格限制仅允许 http/https 同源导航，禁止 file/content/javascript 协议与第三方外跳；
- * - 销毁时主动清除 sessionStorage 中的临时会话令牌并销毁 WebView，防止 WebGL 泄漏或令牌残留。
+ * - 纵深安全加固：禁用文件/内容/地理定位/数据库/表单存储，API 26+ 启用 SafeBrowsing；
+ * - 严格限制主帧与子帧均仅允许同源 http/https（规范化剥离默认端口 80/443），拦截非同源资源请求与危险协议；
+ * - SSL 证书异常时主动 cancel 并回传错误，避免无限转圈；
+ * - 销毁时仅清理内存缓存（clearCache(false)），不误伤高德地图磁盘缓存。
  */
 object WatchdogPanoramaPlugin {
     const val VIEW_TYPE = "watchdog/pano_view"
@@ -61,6 +68,17 @@ class WatchdogPanoramaPlatformView(
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            setGeolocationEnabled(false)
+            databaseEnabled = false
+            @Suppress("DEPRECATION")
+            saveFormData = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportZoom(false)
             builtInZoomControls = false
@@ -79,13 +97,31 @@ class WatchdogPanoramaPlatformView(
                 request: WebResourceRequest?,
             ): Boolean {
                 val url = request?.url ?: return true
-                if (!request.isForMainFrame) return false
                 val target = url.toString()
-                if (target == "about:blank") return false
+                if (request.isForMainFrame && target == "about:blank") return false
                 val scheme = url.scheme?.lowercase()
                 if (scheme != "http" && scheme != "https") return true
                 val allowed = allowedBaseOrigin
                 return allowed == null || originOf(url) != allowed
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                val url = request?.url ?: return forbiddenResponse()
+                val scheme = url.scheme?.lowercase() ?: return forbiddenResponse()
+                if (scheme == "blob" || scheme == "data" || url.toString() == "about:blank") {
+                    return null
+                }
+                if (scheme != "http" && scheme != "https") {
+                    return forbiddenResponse()
+                }
+                val allowed = allowedBaseOrigin
+                if (allowed == null || originOf(url) != allowed) {
+                    return forbiddenResponse()
+                }
+                return null
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -107,6 +143,16 @@ class WatchdogPanoramaPlatformView(
                 val message = error?.description?.toString()?.takeIf { it.isNotBlank() }
                     ?: "360° 全景页面加载失败"
                 dispatchBridgeMessage("""{"type":"loadError","message":${jsonQuote(message)}}""")
+            }
+
+            override fun onReceivedSslError(
+                view: WebView?,
+                handler: SslErrorHandler?,
+                error: SslError?,
+            ) {
+                handler?.cancel()
+                if (disposed) return
+                dispatchBridgeMessage("""{"type":"loadError","message":"安全证书校验失败，已终止加载"}""")
             }
         }
     }
@@ -157,19 +203,23 @@ class WatchdogPanoramaPlatformView(
         disposed = true
         channel.setMethodCallHandler(null)
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            webView.evaluateJavascript(
-                "try { window.sessionStorage.removeItem('watchdog_pano_token'); } catch (_) {}",
-                null,
-            )
-        }
         runCatching { webView.stopLoading() }
         runCatching { webView.loadUrl("about:blank") }
         runCatching { webView.clearHistory() }
-        runCatching { webView.clearCache(true) }
+        // 仅清理内存缓存，避免 clearCache(true) 误删同进程高德地图 WebView 的磁盘缓存。
+        runCatching { webView.clearCache(false) }
         runCatching { webView.removeAllViews() }
         runCatching { webView.destroy() }
     }
+
+    private fun forbiddenResponse(): WebResourceResponse = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        403,
+        "Forbidden",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0)),
+    )
 
     private fun dispatchBridgeMessage(payload: String) {
         mainHandler.post {
@@ -184,7 +234,8 @@ class WatchdogPanoramaPlatformView(
         val scheme = uri.scheme?.lowercase() ?: return null
         val host = uri.host?.lowercase() ?: return null
         val port = uri.port
-        return if (port == -1) "$scheme://$host" else "$scheme://$host:$port"
+        val isDefault = (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
+        return if (port == -1 || isDefault) "$scheme://$host" else "$scheme://$host:$port"
     }
 
     private fun jsonQuote(value: String): String {

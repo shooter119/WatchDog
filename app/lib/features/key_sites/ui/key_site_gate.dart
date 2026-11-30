@@ -45,7 +45,6 @@ class KeySiteGateway {
     required this.fetchKeySiteImage,
     this.readClientIdentity,
     this.readSessionToken,
-    this.launchExternalUrl,
   });
 
   /// 基于 [KeySitesRepository] 构建网关的便捷工厂。
@@ -116,7 +115,6 @@ class KeySiteGateway {
   final String Function() readServerBaseUrl;
   final Object? Function()? readClientIdentity;
   final String Function()? readSessionToken;
-  final Future<bool> Function(Uri uri)? launchExternalUrl;
   final KeySiteRecents recents;
 
   final Future<Map<String, dynamic>> Function() keySiteAccess;

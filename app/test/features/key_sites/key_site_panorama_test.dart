@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,6 +15,7 @@ import 'package:watchdog/services/key_site_recents.dart';
 KeySiteVersion _siteWithPanoramas({
   bool includePanoramas = true,
   bool includeFlatMap = false,
+  bool includeProcessingPano = false,
 }) {
   return KeySiteVersion(
     siteId: 'site-360',
@@ -45,6 +45,22 @@ KeySiteVersion _siteWithPanoramas({
                 attachmentId: 'pano-2',
                 page: 1,
                 paragraph: '罐区东侧',
+              ),
+            ],
+          ),
+        if (includeProcessingPano)
+          const KeySiteEntry(
+            title: '新建航拍全景',
+            sources: <KeySiteSource>[
+              KeySiteSource(
+                attachmentId: 'pano-processing',
+                page: 1,
+                paragraph: '南门机位',
+              ),
+              KeySiteSource(
+                attachmentId: 'pano-failed',
+                page: 1,
+                paragraph: '西侧机位',
               ),
             ],
           ),
@@ -86,6 +102,15 @@ KeySiteVersion _siteWithPanoramas({
             'panorama': true,
           },
         },
+      ],
+      if (includeProcessingPano) ...<Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'pano-processing',
+          'module': 'maps',
+          'filename': 'south.jpg',
+          'status': 'processing',
+          'metadata': <String, dynamic>{'panorama': true},
+        },
         <String, dynamic>{
           'id': 'pano-failed',
           'module': 'maps',
@@ -120,24 +145,20 @@ class _PanoHarness extends ChangeNotifier {
     this.baseUrl = 'https://api.example.test',
   });
 
-  final KeySiteVersion site;
+  KeySiteVersion site;
   String baseUrl;
   String sessionToken = 'tok_test_123';
   bool allowed = true;
-  final List<Uri> launchedUris = <Uri>[];
+  int epoch = 0;
   final KeySiteRecents recents = KeySiteRecents();
 
   late final KeySiteGateway gateway = KeySiteGateway(
     accessListenable: this,
     canReadKeySites: () => allowed,
-    readProtectedDataEpoch: () => 0,
+    readProtectedDataEpoch: () => epoch,
     readServerBaseUrl: () => baseUrl,
     readClientIdentity: () => this,
     readSessionToken: () => sessionToken,
-    launchExternalUrl: (Uri uri) async {
-      launchedUris.add(uri);
-      return true;
-    },
     recents: recents,
     keySiteAccess: () async => const <String, dynamic>{
       'unitId': 'u1',
@@ -158,6 +179,13 @@ class _PanoHarness extends ChangeNotifier {
 
   void revoke() {
     allowed = false;
+    epoch++;
+    notifyListeners();
+  }
+
+  void bumpEpochWithSite(KeySiteVersion nextSite) {
+    site = nextSite;
+    epoch++;
     notifyListeners();
   }
 }
@@ -192,6 +220,7 @@ void main() {
       final site = _siteWithPanoramas(
         includePanoramas: true,
         includeFlatMap: true,
+        includeProcessingPano: true,
       );
       final scenes = extractKeySitePanoramas(site);
       expect(scenes.length, 2);
@@ -200,6 +229,68 @@ void main() {
       expect(scenes[0].width, 8192);
       expect(scenes[1].attachmentId, 'pano-2');
       expect(scenes[1].label, '罐区东侧');
+    });
+
+    test('防御性解析字符串宽高、拒绝空串/0 假值 panorama、支持孤立全景与显式 :443/:80 端口规范化', () {
+      final edgeSite = KeySiteVersion(
+        siteId: 'edge-1',
+        version: 1,
+        latestVersion: 1,
+        publishedAt: 1,
+        active: true,
+        profile: const <String, dynamic>{'name': '边界测试单位'},
+        content: const <String, List<KeySiteEntry>>{},
+        attachments: const <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'str-dims',
+            'filename': 'orphan_aerial.jpg',
+            'metadata': <String, dynamic>{
+              'width': '8192',
+              'height': '4096',
+              'panorama': <String, dynamic>{
+                'width': '6000',
+                'height': '3000',
+              },
+            },
+          },
+          <String, dynamic>{
+            'id': 'empty-str-pano',
+            'filename': 'bad1.jpg',
+            'metadata': <String, dynamic>{'panorama': ''},
+          },
+          <String, dynamic>{
+            'id': 'zero-pano',
+            'filename': 'bad2.jpg',
+            'metadata': <String, dynamic>{'panorama': 0},
+          },
+          <String, dynamic>{
+            'id': 'false-pano',
+            'filename': 'bad3.jpg',
+            'metadata': <String, dynamic>{'panorama': false},
+          },
+        ],
+      );
+
+      final scenes = extractKeySitePanoramas(edgeSite);
+      expect(scenes.length, 1);
+      expect(scenes.single.attachmentId, 'str-dims');
+      expect(scenes.single.label, 'orphan_aerial');
+      expect(scenes.single.width, 6000);
+      expect(scenes.single.height, 3000);
+
+      // 显式默认端口 443 / 80 剥离与自定义端口保留
+      expect(
+        panoramaOriginOf(Uri.parse('https://fireman119.xyz:443/admin/pano.html')),
+        'https://fireman119.xyz',
+      );
+      expect(
+        panoramaOriginOf(Uri.parse('http://127.0.0.1:80/admin/pano.html')),
+        'http://127.0.0.1',
+      );
+      expect(
+        panoramaOriginOf(Uri.parse('https://fireman119.xyz:8443/admin/pano.html')),
+        'https://fireman119.xyz:8443',
+      );
     });
 
     test('无全景数据时 extractKeySitePanoramas 返回空列表', () {
@@ -232,38 +323,22 @@ void main() {
       expect(panoramaOriginOf(uri), 'https://fireman119.xyz');
 
       // 防协议注入与非法地址
-      expect(
-        buildKeySitePanoramaUri(
-          serverBaseUrl: 'javascript:alert(1)',
-          siteId: 's',
-          version: 1,
-        ),
-        isNull,
-      );
-      expect(
-        buildKeySitePanoramaUri(
-          serverBaseUrl: 'file:///etc/passwd',
-          siteId: 's',
-          version: 1,
-        ),
-        isNull,
-      );
-      expect(
-        buildKeySitePanoramaUri(
-          serverBaseUrl: 'data:text/html,<script>',
-          siteId: 's',
-          version: 1,
-        ),
-        isNull,
-      );
-      expect(
-        buildKeySitePanoramaUri(
-          serverBaseUrl: '',
-          siteId: 's',
-          version: 1,
-        ),
-        isNull,
-      );
+      for (final bad in const <String>[
+        'javascript:alert(1)',
+        'file:///etc/passwd',
+        'data:text/html,<script>',
+        'intent://scan/#Intent;end',
+        '',
+      ]) {
+        expect(
+          buildKeySitePanoramaUri(
+            serverBaseUrl: bad,
+            siteId: 's',
+            version: 1,
+          ),
+          isNull,
+        );
+      }
       expect(
         buildKeySitePanoramaUri(
           serverBaseUrl: 'https://fireman119.xyz',
@@ -322,10 +397,11 @@ void main() {
       expect(card, findsNothing);
     });
 
-    testWidgets('地图模块页按附件类型自动区分「查看 360° 全景」与「查看地图」', (tester) async {
+    testWidgets('地图模块页区分已就绪全景、处理中/失败全景禁用态与平面地图', (tester) async {
       final site = _siteWithPanoramas(
         includePanoramas: true,
         includeFlatMap: true,
+        includeProcessingPano: true,
       );
       final harness = _PanoHarness(site: site);
       addTearDown(harness.dispose);
@@ -343,7 +419,16 @@ void main() {
 
       expect(find.text('查看 360° 全景 · 北门机位'), findsOneWidget);
       expect(find.text('查看 360° 全景 · 罐区东侧'), findsOneWidget);
+      expect(find.text('360° 全景处理中 · 南门机位'), findsOneWidget);
+      expect(find.text('360° 全景处理失败 · 西侧机位'), findsOneWidget);
+      // 仅平面地图条目渲染「查看地图」，处理中/失败全景绝不误降级为平面地图
       expect(find.text('查看地图'), findsOneWidget);
+
+      final pendingBtn = tester.widget<CommandButton>(
+        find.byKey(const ValueKey<String>('key-site-pano-pending-btn-pano-processing')),
+      );
+      expect(pendingBtn.enabled, isFalse);
+      expect(pendingBtn.onPressed, isNull);
       expect(tester.takeException(), isNull);
     });
 
@@ -377,10 +462,23 @@ void main() {
     });
   });
 
-  group('KeySitePanoramaPage 内嵌视图、全屏、浏览器兜底与权限撤销', () {
-    testWidgets('正常加载内嵌全景、支持全屏切换与外链浏览器兜底，权限撤销立即销毁', (
+  group('KeySitePanoramaPage 内嵌视图、全屏恢复、无外链传令牌与权限撤销', () {
+    testWidgets('严禁暴露外链传令牌入口，支持全屏切换/左上角退出/撤权恢复 edgeToEdge', (
       tester,
     ) async {
+      final uiModes = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+              uiModes.add(call.arguments.toString());
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
       final site = _siteWithPanoramas(includePanoramas: true);
       final harness = _PanoHarness(site: site);
       addTearDown(harness.dispose);
@@ -428,50 +526,28 @@ void main() {
       expect(capturedCtrl?.lastLoadedUrl, contains('incidentId=inc-7'));
       expect(capturedCtrl?.lastLoadedUrl, contains('#token=tok_test_123'));
 
-      // 模拟加载完成
+      // 回归验证：严禁出现「在浏览器中打开」外链按钮
+      expect(find.byTooltip('在浏览器中打开'), findsNothing);
+      expect(find.text('在浏览器中打开'), findsNothing);
+
+      // 加载完成
       capturedBridge?.call('pageFinished', const <String, dynamic>{});
       await tester.pumpAndSettle();
 
-      // 浏览器兜底按钮
-      await tester.tap(
-        find.byKey(const ValueKey<String>('key-site-pano-browser-btn')),
-      );
-      await tester.pumpAndSettle();
-      expect(harness.launchedUris.length, 1);
-      expect(harness.launchedUris.single.scheme, 'https');
-      expect(harness.launchedUris.single.path, '/admin/pano.html');
-
-      // 沉浸全屏切换
+      // 进入全屏：触发 immersiveSticky，且退出全屏按钮位于左上角（避开右上角指南针）
       await tester.tap(
         find.byKey(const ValueKey<String>('key-site-pano-fullscreen-btn')),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey<String>('key-site-pano-exit-fullscreen-btn')),
-        findsOneWidget,
+      expect(uiModes.last, contains('immersiveSticky'));
+      final exitBtn = find.byKey(
+        const ValueKey<String>('key-site-pano-exit-fullscreen-btn'),
       );
+      expect(exitBtn, findsOneWidget);
+      final exitTopLeft = tester.getTopLeft(exitBtn);
+      expect(exitTopLeft.dx, lessThan(100));
 
-      await tester.tap(
-        find.byKey(const ValueKey<String>('key-site-pano-exit-fullscreen-btn')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey<String>('key-site-pano-fullscreen-btn')),
-        findsOneWidget,
-      );
-
-      // 加载错误时提供重试与浏览器兜底
-      capturedBridge?.call('loadError', const <String, dynamic>{
-        'message': 'WebGL 初始化失败',
-      });
-      await tester.pumpAndSettle();
-      expect(find.textContaining('WebGL 初始化失败'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('key-site-pano-error-browser-btn')),
-        findsOneWidget,
-      );
-
-      // 认证撤销立即销毁全景视图
+      // 在全屏态下触发权限撤销：立即销毁视图并恢复 edgeToEdge
       harness.revoke();
       await tester.pumpAndSettle();
       expect(
@@ -479,6 +555,74 @@ void main() {
         findsNothing,
       );
       expect(find.textContaining('仅已认证'), findsOneWidget);
+      expect(uiModes.last, contains('edgeToEdge'));
+    });
+
+    testWidgets('加载错误时仅提供重试与后台提示（无浏览器传令牌），早返回空场景自动恢复 edgeToEdge', (
+      tester,
+    ) async {
+      final uiModes = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+              uiModes.add(call.arguments.toString());
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final site = _siteWithPanoramas(includePanoramas: true);
+      final harness = _PanoHarness(site: site);
+      addTearDown(harness.dispose);
+      void Function(String, Map<String, dynamic>)? capturedBridge;
+      var readyFired = false;
+
+      await tester.pumpWidget(
+        _wrap(
+          KeySitePanoramaPage(
+            gateway: harness.gateway,
+            site: site,
+            surfaceBuilder: (context, ctrl, onReady, onBridge) {
+              capturedBridge = onBridge;
+              ctrl.attach(
+                onLoadUrl: (_, __) async {},
+                onReload: () async {},
+              );
+              if (!readyFired) {
+                readyFired = true;
+                WidgetsBinding.instance.addPostFrameCallback((_) => onReady());
+              }
+              return const ColoredBox(color: Colors.black);
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      capturedBridge?.call('loadError', const <String, dynamic>{
+        'message': 'WebGL 初始化失败',
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('WebGL 初始化失败'), findsOneWidget);
+      expect(find.textContaining('电脑端管理后台'), findsOneWidget);
+      expect(find.text('在浏览器中打开'), findsNothing);
+
+      // 进入全屏后，若版本刷新为空全景（早返回分支），必须恢复 edgeToEdge
+      await tester.tap(
+        find.byKey(const ValueKey<String>('key-site-pano-fullscreen-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(uiModes.last, contains('immersiveSticky'));
+
+      harness.bumpEpochWithSite(_siteWithPanoramas(includePanoramas: false));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('暂无已发布的 360° 全景图'), findsOneWidget);
+      expect(uiModes.last, contains('edgeToEdge'));
     });
 
     testWidgets('非法非 http/https 服务端地址时拒绝加载并提示错误', (tester) async {
@@ -506,7 +650,6 @@ void main() {
 
       expect(surfaceBuilt, isFalse);
       expect(find.text('全景地址无效'), findsOneWidget);
-      expect(harness.launchedUris, isEmpty);
     });
   });
 }
