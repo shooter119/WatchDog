@@ -21,8 +21,9 @@ import '../../features/media/ui/media_review_page.dart';
 import '../../features/video/state/video_resources_store.dart';
 import '../../features/video/ui/video_resources_page.dart';
 import '../../features/water_sources/ui/water_sources_page.dart';
+import '../../services/info_submission_engine.dart';
 import '../../services/local_media_store.dart';
-import '../../services/tactical_brief_engine.dart';
+import '../../services/settings.dart';
 import '../../services/video_playback_session.dart';
 import '../../state/app_controller.dart';
 import 'field_tools_gateways.dart';
@@ -256,19 +257,32 @@ class FieldToolsRouter {
   Future<void> openTacticalBrief(BuildContext context) async {
     if (!await _ensureFormalMember(
       context,
-      toolName: '警情上报',
-      reason: '正式作战简报上报涉及单位指挥链条核验，请先转为正式队员后再生成上报。',
+      toolName: '信息报送',
+      reason: '正式信息报送涉及单位指挥链条核验，请先转为正式队员后再生成报送。',
     )) {
       return;
     }
+    var unitName = controller.memberReviewUnitName.trim();
+    if (unitName.isEmpty) {
+      try {
+        unitName = (await Settings.unitName).trim();
+      } catch (_) {
+        unitName = '';
+      }
+    }
     if (!context.mounted) return;
-    final brief = TacticalBriefEngine.formatObjectiveBrief(
+    String buildDraft() => InfoSubmissionEngine.formatOfficialBulletin(
       incident: controller.currentIncident,
       forces: controller.forces,
       entries: controller.entries,
       notes: controller.notes,
+      unitName: unitName,
     );
-    await showTacticalBriefCommandSheet(context, briefText: brief);
+    await showTacticalBriefCommandSheet(
+      context,
+      briefText: buildDraft(),
+      onRegenerate: buildDraft,
+    );
   }
 
   Future<void> openSceneMap(BuildContext context) async {

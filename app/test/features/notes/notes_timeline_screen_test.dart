@@ -215,7 +215,7 @@ void main() {
       expect(dialed, <Uri>[Uri(scheme: 'tel', path: '13800138000')]);
     });
 
-    testWidgets('顶栏警情上报按钮可触发 onOpenTacticalBrief', (WidgetTester tester) async {
+    testWidgets('顶栏信息报送按钮可触发 onOpenTacticalBrief', (WidgetTester tester) async {
       final store = NotesStore();
       addTearDown(store.dispose);
       var opened = 0;
@@ -231,8 +231,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('警情上报'), findsOneWidget);
-      await tester.tap(find.byTooltip('警情上报'));
+      expect(find.byTooltip('信息报送'), findsOneWidget);
+      await tester.tap(find.byTooltip('信息报送'));
       await tester.pump();
       expect(opened, 1);
     });

@@ -9,7 +9,7 @@ import 'package:watchdog/features/incident/data/models/incident_force.dart';
 import 'package:watchdog/features/monitor/data/models/entry.dart';
 import 'package:watchdog/features/notes/data/models/note.dart';
 import 'package:watchdog/features/notes/data/models/note_category.dart';
-import 'package:watchdog/services/tactical_brief_engine.dart';
+import 'package:watchdog/services/info_submission_engine.dart';
 
 Widget _wrap(
   Widget child, {
@@ -30,23 +30,23 @@ Widget _wrap(
 }
 
 void main() {
-  group('TacticalBriefCommandSheet & ConnectionDetailSheet', () {
-    testWidgets('展示冻结 TacticalBriefEngine 生成的标准公文简报并一键复制', (
+  group('TacticalBriefCommandSheet (信息报送) & ConnectionDetailSheet', () {
+    testWidgets('展示官方《警情通报》模板、支持自由编辑并实时更新括号提示计数', (
       WidgetTester tester,
     ) async {
       String? copied;
-      final brief = TacticalBriefEngine.formatObjectiveBrief(
-        incident: const Incident(
+      final brief = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: Incident(
           id: 'inc-brief',
-          number: '2026-11-16-01',
+          number: '2026-11-30-01',
           title: '示例商业广场火灾',
-          info: <String, dynamic>{
+          info: const <String, dynamic>{
             'original_category': '一级火灾扑救',
             'location': '示例路88号',
           },
           status: 'active',
-          createdAt: 1,
-          lastActivityAt: 1,
+          createdAt: DateTime(2026, 11, 30, 14, 25).millisecondsSinceEpoch,
+          lastActivityAt: DateTime(2026, 11, 30, 14, 30).millisecondsSinceEpoch,
         ),
         forces: const <IncidentForce>[
           IncidentForce(
@@ -70,7 +70,8 @@ void main() {
             updatedAt: 1000,
           ),
         ],
-        generatedAt: DateTime(2026, 5, 14, 14, 30),
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 14, 30),
       );
 
       await tester.pumpWidget(
@@ -83,46 +84,150 @@ void main() {
                 clipboardWriter: (String text) async => copied = text,
                 copiedResetDelay: const Duration(milliseconds: 500),
               ),
-              child: const Text('打开上报'),
+              child: const Text('打开信息报送'),
             ),
           ),
         ),
       );
 
-      await tester.tap(find.text('打开上报'));
+      await tester.tap(find.text('打开信息报送'));
       await tester.pumpAndSettle();
 
-      expect(find.text('警情上报'), findsOneWidget);
-      expect(find.textContaining('【火灾扑救战况速报】'), findsOneWidget);
-      expect(find.byKey(const Key('tactical-brief-copy-btn')), findsOneWidget);
-      expect(find.text('一键复制上报全文'), findsOneWidget);
+      expect(find.text('信息报送'), findsOneWidget);
+      expect(find.byKey(const Key('info-submission-editor')), findsOneWidget);
+      expect(find.text('还有 4 处括号提示待核实修改'), findsOneWidget);
 
+      // 手动编辑为全部已核实的文本
+      const editedText =
+          '警情通报\n\n2026年11月30日14时25分，示例县消防救援大队指挥中心接到报警：'
+          '位于示例路88号发生火灾。无人员伤亡。';
+      await tester.enterText(
+        find.byKey(const Key('info-submission-editor')),
+        editedText,
+      );
+      await tester.pump();
+
+      expect(find.text('已核实完毕，可直接复制报送'), findsOneWidget);
+      expect(find.byKey(const Key('info-submission-edited-pill')), findsOneWidget);
+
+      // 无残留括号提示，点击直接复制不弹确认框
       await tester.tap(find.byKey(const Key('tactical-brief-copy-btn')));
       await tester.pump();
 
-      expect(copied, contains('【火灾扑救战况速报】'));
-      expect(find.text('已复制到剪贴板'), findsOneWidget);
+      expect(copied, editedText);
+      expect(find.text('已复制'), findsOneWidget);
       expect(
-        find.text('已复制标准化警情上报，可直接切换至政务微信/政务钉群粘贴发送'),
+        find.text('已复制《警情通报》全文，可直接粘贴发送'),
         findsOneWidget,
       );
 
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('一键复制上报全文'), findsOneWidget);
+      expect(find.text('一键复制报送全文'), findsOneWidget);
+    });
+
+    testWidgets('文本中仍有未修改括号提示时，复制触发二次确认并可取消或仍要复制', (
+      WidgetTester tester,
+    ) async {
+      String? copied;
+      const draftWithPlaceholders =
+          '警情通报\n\n位于示例路88号发生火灾，起火部位为（请填写起火部位/建筑楼层），'
+          '过火面积约（请填写过火面积，如XX平方米）。';
+
+      await tester.pumpWidget(
+        _wrap(
+          TacticalBriefCommandSheet(
+            briefText: draftWithPlaceholders,
+            clipboardWriter: (String text) async => copied = text,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('还有 2 处括号提示待核实修改'), findsOneWidget);
+
+      // 第一次点击复制 -> 弹出二次确认 -> 选择「返回修改」
+      await tester.tap(find.byKey(const Key('tactical-brief-copy-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('仍有待核实内容'), findsOneWidget);
+      expect(
+        find.text('文本中还有 2 处括号提示尚未修改，确定直接复制吗？'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('info-submission-copy-cancel-btn')));
+      await tester.pumpAndSettle();
+      expect(copied, isNull);
+
+      // 第二次点击复制 -> 选择「仍要复制」
+      await tester.tap(find.byKey(const Key('tactical-brief-copy-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('info-submission-copy-confirm-btn')));
+      await tester.pumpAndSettle();
+      expect(copied, draftWithPlaceholders);
+    });
+
+    testWidgets('重新抓取现场数据：未编辑时直接刷新，已编辑时触发防覆盖二次确认', (
+      WidgetTester tester,
+    ) async {
+      var version = 1;
+      String generate() => '警情通报 v${++version}：现场正在扑救中。';
+
+      await tester.pumpWidget(
+        _wrap(
+          TacticalBriefCommandSheet(
+            briefText: '警情通报 v1：初始草稿。',
+            onRegenerate: generate,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 未手动编辑 -> 直接刷新为 v2
+      await tester.tap(find.byKey(const Key('info-submission-regenerate-btn')));
+      await tester.pumpAndSettle();
+      final editor = tester.widget<TextField>(
+        find.byKey(const Key('info-submission-editor')),
+      );
+      expect(editor.controller?.text, '警情通报 v2：现场正在扑救中。');
+
+      // 2. 手动编辑后点击重新抓取 -> 弹出覆盖确认 -> 选「保留编辑」
+      await tester.enterText(
+        find.byKey(const Key('info-submission-editor')),
+        '警情通报：用户自定义编辑内容',
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('info-submission-regenerate-btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('覆盖当前编辑内容？'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('info-submission-regen-cancel-btn')));
+      await tester.pumpAndSettle();
+      expect(editor.controller?.text, '警情通报：用户自定义编辑内容');
+
+      // 3. 再次点击重新抓取 -> 选「覆盖重抓」 -> 更新为 v3
+      await tester.tap(find.byKey(const Key('info-submission-regenerate-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('info-submission-regen-confirm-btn')));
+      await tester.pumpAndSettle();
+      expect(editor.controller?.text, '警情通报 v3：现场正在扑救中。');
     });
 
     testWidgets('自动脱敏过滤正文中的验证码与 token 字段', (WidgetTester tester) async {
       await tester.pumpWidget(
         _wrap(
           const TacticalBriefCommandSheet(
-            briefText: '现场简报：内部验证码: abc998811，阵地正常。',
+            briefText: '警情通报：内部验证码: abc998811，阵地正常。',
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('abc998811'), findsNothing);
-      expect(find.textContaining('验证码: ****'), findsOneWidget);
+      final editor = tester.widget<TextField>(
+        find.byKey(const Key('info-submission-editor')),
+      );
+      expect(editor.controller?.text, isNot(contains('abc998811')));
+      expect(editor.controller?.text, contains('验证码: ****'));
     });
 
     testWidgets('ConnectionDetailSheet 展示断线提示并可触发重试同步', (
@@ -190,23 +295,41 @@ void main() {
       expect(retried, 0);
     });
 
-    testWidgets('360dp @ 130% 暗曜主题下简报与连接弹窗零溢出', (WidgetTester tester) async {
+    testWidgets('360dp @ 130% 昼白与暗曜双主题下信息报送弹窗零溢出', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        _wrap(
-          const TacticalBriefCommandSheet(
-            briefText: '【抢险救援现场速报】示例路口交通救援（14:30）\n事发地点：示例路1号',
+      const sampleDraft =
+          '警情通报\n\n2026年11月30日14时25分，示例县消防救援大队指挥中心接到报警：'
+          '位于示例路88号发生火灾。接警后，立即调派辖区消防救援力量赶赴现场处置。\n\n'
+          '目前，消防救援力量正在全力扑救中。经初步核查，起火部位为（请填写起火部位/建筑楼层），'
+          '过火面积约（请填写过火面积，如XX平方米），主要燃烧物质为（请填写主要燃烧物质）。';
+
+      for (final brightness in const <Brightness>[
+        Brightness.light,
+        Brightness.dark,
+      ]) {
+        await tester.pumpWidget(
+          _wrap(
+            TacticalBriefCommandSheet(
+              briefText: sampleDraft,
+              onRegenerate: () => sampleDraft,
+            ),
+            brightness: brightness,
+            textScale: 1.3,
           ),
-          brightness: Brightness.dark,
-          textScale: 1.3,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: '360dp @ 130% $brightness 主题不应发生渲染溢出',
+        );
+      }
     });
   });
 }
