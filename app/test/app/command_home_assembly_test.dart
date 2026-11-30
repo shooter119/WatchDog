@@ -213,7 +213,7 @@ void main() {
       expect(find.text('北侧二楼已出一支水枪堵截火势'), findsOneWidget);
     });
 
-    testWidgets('无警情但已认证时展示 9 项无锁现场工具并可正常调度警情上报/危化/重点单位/视频资源', (
+    testWidgets('无警情但已认证时展示 9 项无锁现场工具并可正常调度信息报送/危化/重点单位/视频资源', (
       tester,
     ) async {
       final controller = _AssemblyFakeController(guest: false);
@@ -230,7 +230,7 @@ void main() {
         '定位分享',
         '视频资源',
         '路况查询',
-        '警情上报',
+        '信息报送',
         '现场地图',
         '周边水源',
       ]) {
@@ -238,8 +238,8 @@ void main() {
         expect(find.byKey(Key('ds-tool-lock-$toolId')), findsNothing);
       }
 
-      // 1. 警情上报 -> TacticalBriefCommandSheet
-      await tester.tap(find.byKey(const Key('tool-警情上报')));
+      // 1. 信息报送 -> TacticalBriefCommandSheet
+      await tester.tap(find.byKey(const Key('tool-信息报送')));
       await tester.pumpAndSettle();
       expect(find.byType(TacticalBriefCommandSheet), findsOneWidget);
       Navigator.of(tester.element(find.byType(TacticalBriefCommandSheet))).pop();
@@ -285,7 +285,7 @@ void main() {
         '重点单位',
         '视频资源',
         '路况查询',
-        '警情上报',
+        '信息报送',
         '现场地图',
         '周边水源',
       ];

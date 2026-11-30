@@ -176,7 +176,7 @@ class _NotesTimelineScreenState extends State<NotesTimelineScreen> {
               if (widget.onOpenTacticalBrief != null)
                 IconButton(
                   key: const Key('notes-tactical-brief-btn'),
-                  tooltip: '警情上报',
+                  tooltip: '信息报送',
                   icon: const Icon(DsIcons.toolTacticalBrief),
                   constraints: const BoxConstraints(
                     minWidth: DsSizes.touchTarget,

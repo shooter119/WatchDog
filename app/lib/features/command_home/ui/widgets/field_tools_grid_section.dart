@@ -102,9 +102,9 @@ class FieldToolsGridSection extends StatelessWidget {
         onTap: onRouteTraffic,
       ),
       FieldToolSpec(
-        keyId: '警情上报',
-        label: '警情上报',
-        subtitle: guestMode ? guestLockedSubtitle : '一键生成公文简报',
+        keyId: '信息报送',
+        label: '信息报送',
+        subtitle: guestMode ? guestLockedSubtitle : '快速生成并编辑警情通报',
         icon: DsIcons.toolTacticalBrief,
         locked: guestMode,
         onTap: onTacticalBrief,

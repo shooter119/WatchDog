@@ -38,7 +38,7 @@ void main() {
         onLocationShare: () => tappedTools.add('定位分享'),
         onVideoResources: () => tappedTools.add('视频资源'),
         onRouteTraffic: () => tappedTools.add('路况查询'),
-        onTacticalBrief: () => tappedTools.add('警情上报'),
+        onTacticalBrief: () => tappedTools.add('信息报送'),
         onSceneMap: () => tappedTools.add('现场地图'),
         onWaterSources: () => tappedTools.add('周边水源'),
       );
@@ -71,7 +71,7 @@ void main() {
         '定位分享',
         '视频资源',
         '路况查询',
-        '警情上报',
+        '信息报送',
         '现场地图',
         '周边水源',
       ]) {
@@ -81,10 +81,10 @@ void main() {
         expect(finder, findsOneWidget);
       }
 
-      await tester.tap(find.byKey(const Key('tool-警情上报')));
+      await tester.tap(find.byKey(const Key('tool-信息报送')));
       await tester.tap(find.byKey(const Key('tool-周边水源')));
       await tester.pump();
-      expect(tappedTools, <String>['警情上报', '周边水源']);
+      expect(tappedTools, <String>['信息报送', '周边水源']);
     });
 
     testWidgets('有警情且存在在场人员时展示态势卡、3 秒态势卡与日志预览插槽', (
