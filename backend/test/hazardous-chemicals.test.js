@@ -103,9 +103,11 @@ test('迁移挂载：准确导入 180 种 App 标准危化品、精准清理旧 
   assert.equal(ln2.name_cn, '液氮');
   assert.equal(ln2.danger_sign_color, 'default');
 
-  // 校验支持 UN 前缀搜索与新增类别筛选（2.2 / 9）
+  // 校验支持 UN 前缀搜索与新增类别筛选（2 含 seed-1950 气雾剂 / 2.2 / 9）
   const unPrefixRes = await hazmats.list({ query: 'UN 1075' });
   assert.ok(unPrefixRes.items.some((x) => x.id === 'seed-1075'));
+  const cat2Res = await hazmats.list({ category: '2', limit: 200 });
+  assert.ok(cat2Res.items.some((x) => x.id === 'seed-1950'));
   const cat22Res = await hazmats.list({ category: '2.2' });
   assert.ok(cat22Res.total >= 3);
   const cat9Res = await hazmats.list({ category: '9' });
@@ -137,7 +139,7 @@ test('迁移挂载：准确导入 180 种 App 标准危化品、精准清理旧 
   }, 'admin_1');
   assert.equal(editedLpg.notes, '管理员手工修订备注');
 
-  // 重新执行 022 迁移 SQL：旧 5 条应被精准清除，180 条无重复，管理员新增与修改完好保留
+  // 重新执行 022 迁移 SQL：旧 5 条应被软删除（供旧 App 同步下线），180 条无重复，管理员新增与修改完好保留
   const migrationSql = fs.readFileSync(
     path.resolve(__dirname, '..', 'migrations', '022_hazmat_180_seed.sql'),
     'utf8'
@@ -145,7 +147,14 @@ test('迁移挂载：准确导入 180 种 App 标准危化品、精准清理旧 
   await store.query(migrationSql);
 
   for (const [id] of oldSamples) {
-    assert.equal(await hazmats.getById(id), null);
+    const legacyRow = await hazmats.getById(id);
+    assert.ok(legacyRow);
+    assert.equal(legacyRow.active, false);
+  }
+  // 增量同步（包含 since=0 与 since=100）均可下发这 5 条旧占位 ID
+  const syncAfterMigrate = await hazmats.listChanges({ since: 100, limit: 500 });
+  for (const [id] of oldSamples) {
+    assert.ok(syncAfterMigrate.deleted_ids.includes(id));
   }
   const afterRerun = await hazmats.list({ limit: 200, offset: 0 });
   assert.equal(afterRerun.total, 181); // 180 标准 + 1 管理员自建
@@ -153,7 +162,10 @@ test('迁移挂载：准确导入 180 种 App 标准危化品、精准清理旧 
   assert.equal((await hazmats.getById('seed-1075')).notes, '管理员手工修订备注');
 
   // 还原测试数据，避免干扰后续用例
-  await store.query('DELETE FROM hazardous_chemicals WHERE id = $1', [customItem.id]);
+  await store.query(
+    'DELETE FROM hazardous_chemicals WHERE id = ANY($1::text[])',
+    [[customItem.id, ...oldSamples.map(([id]) => id)]]
+  );
   await hazmats.update('seed-1075', { notes: seed.items[0].notes }, 'admin_1');
 });
 
@@ -231,13 +243,18 @@ test('核心业务：CRUD生命周期与多别名检索命中', async () => {
   const forbiddenList = await hazmats.list({ water: 'forbidden', limit: 200 });
   assert.equal(forbiddenList.total, initialForbidden + 1);
 
-  // 7. 软删除
+  // 7. 软删除（且已软删除记录禁止再次修改，返回 404）
   await hazmats.remove(created.id, 'admin_1');
   const activeList = await hazmats.list({ query: '特制氯代测试剂' });
   assert.equal(activeList.total, 0);
 
   const deletedItem = await hazmats.getById(created.id);
   assert.equal(deletedItem.active, false);
+
+  await assert.rejects(
+    () => hazmats.update(created.id, { notes: '不应修改已删除记录' }, 'admin_1'),
+    { status: 404, code: 'HAZMAT_NOT_FOUND' }
+  );
 });
 
 test('批量导入：模板生成、XLSX与CSV解析、查重跳过与覆盖更新', async () => {
@@ -366,13 +383,60 @@ test('增量同步与 AI 战术卡接口：/sync、服务端精确优先、AI �
     isolation_distance: '初期隔离60米，火灾疏散300米'
   }, 'admin_1');
 
-  // 2. 初次全量同步 (since=0)
+  // 2. 初次全量同步 (since=0) 应支持分页 has_more/next_since 且不漏同步，同时返回已软删除记录
   const syncFullRes = await fetch(`${base}/api/hazmats/sync?since=0`);
   assert.equal(syncFullRes.status, 200);
   const syncFull = await syncFullRes.json();
   assert.ok(syncFull.items.some((item) => item.id === created.id && item.un_number === '1402'));
-  assert.deepEqual(syncFull.deleted_ids, []);
+  assert.equal(syncFull.has_more, false);
+  // 前序测试软删除的记录在 since=0 时也应返回，便于新装 App 下线已删条目
+  assert.ok(Array.isArray(syncFull.deleted_ids));
+  assert.ok(syncFull.deleted_ids.length >= 1);
   const checkpoint = syncFull.server_time;
+
+  // 2b. 分页拉取（limit=60）：has_more=true 时 next_since 严禁跳过剩余页，全部拉完无遗漏
+  const pagedIds = new Set();
+  let pageSince = 0;
+  let pageLoops = 0;
+  while (pageLoops < 10) {
+    pageLoops++;
+    const pageRes = await fetch(`${base}/api/hazmats/sync?since=${pageSince}&limit=60`);
+    assert.equal(pageRes.status, 200);
+    const pageData = await pageRes.json();
+    for (const it of pageData.items) pagedIds.add(it.id);
+    if (!pageData.has_more) break;
+    assert.ok(pageData.next_since > pageSince);
+    assert.ok(pageData.next_since <= pageData.server_time);
+    pageSince = pageData.next_since;
+  }
+  assert.ok(pageLoops >= 3);
+  assert.equal(pagedIds.size, syncFull.items.length);
+
+  // 2c. 同毫秒边界测试：3 条完全相同 updated_at 的记录在 limit=2 时不会在边界处漏同步
+  const sameTs = Date.now() + 50000;
+  await store.query(
+    `INSERT INTO hazardous_chemicals (id, name_cn, un_number, active, created_at, updated_at)
+     VALUES
+       ('same-ts-a', '同毫秒A', '9701', true, $1, $1),
+       ('same-ts-b', '同毫秒B', '9702', true, $1, $1),
+       ('same-ts-c', '同毫秒C', '9703', true, $1, $1),
+       ('same-ts-d', '同毫秒后D', '9704', true, $2, $2)`,
+    [sameTs, sameTs + 10]
+  );
+  try {
+    const p1 = await hazmats.listChanges({ since: sameTs - 1, limit: 2 });
+    assert.equal(p1.has_more, true);
+    assert.equal(p1.next_since, sameTs);
+    const p1Ids = p1.items.map((x) => x.id);
+    assert.ok(p1Ids.includes('same-ts-a') && p1Ids.includes('same-ts-b') && p1Ids.includes('same-ts-c'));
+    const p2 = await hazmats.listChanges({ since: p1.next_since, limit: 2 });
+    assert.equal(p2.has_more, false);
+    assert.deepEqual(p2.items.map((x) => x.id), ['same-ts-d']);
+  } finally {
+    await store.query(
+      "DELETE FROM hazardous_chemicals WHERE id IN ('same-ts-a','same-ts-b','same-ts-c','same-ts-d')"
+    );
+  }
 
   // 3. 软删除后增量同步应包含 deleted_ids
   await new Promise((r) => setTimeout(r, 15));

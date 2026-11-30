@@ -237,7 +237,7 @@ function createHazardousChemicals(store) {
 
     async update(id, data, actorId = null) {
       const existing = await this.getById(id);
-      if (!existing) {
+      if (!existing || !existing.active) {
         const err = new Error('危化品记录不存在');
         err.status = 404;
         err.code = 'HAZMAT_NOT_FOUND';
@@ -524,28 +524,109 @@ function createHazardousChemicals(store) {
     async listChanges({ since = 0, limit = 500 } = {}) {
       const sinceMs = Math.max(0, Math.floor(Number(since) || 0));
       const safeLimit = Math.min(Math.max(1, Math.floor(Number(limit) || 500)), 1000);
+      const serverTime = Date.now();
+
+      // 1. 拉取活跃变更记录（多查 1 条判断 hasMore，并在同毫秒边界处完整收拢同毫秒记录避免漏同步）
       const itemsRes = await query(
         `SELECT * FROM hazardous_chemicals
          WHERE active = true AND updated_at > $1
-         ORDER BY updated_at ASC
+         ORDER BY updated_at ASC, id ASC
          LIMIT $2`,
-        [sinceMs, safeLimit]
+        [sinceMs, safeLimit + 1]
       );
-      let deletedIds = [];
-      if (sinceMs > 0) {
-        const delRes = await query(
-          `SELECT id FROM hazardous_chemicals
-           WHERE active = false AND updated_at > $1
-           ORDER BY updated_at ASC
-           LIMIT 1000`,
-          [sinceMs]
-        );
-        deletedIds = delRes.rows.map((row) => row.id);
+      let rawItems = itemsRes.rows.map(normalizeHazmatRow);
+      let itemsHasMore = rawItems.length > safeLimit;
+      let itemsNextSince = null;
+
+      if (itemsHasMore) {
+        const pageItems = rawItems.slice(0, safeLimit);
+        const overflowItem = rawItems[safeLimit];
+        const boundaryTs = pageItems[pageItems.length - 1].updated_at;
+        if (overflowItem.updated_at === boundaryTs) {
+          const sameTsRes = await query(
+            `SELECT * FROM hazardous_chemicals
+             WHERE active = true AND updated_at = $1
+             ORDER BY id ASC`,
+            [boundaryTs]
+          );
+          const seen = new Set(pageItems.map((r) => r.id));
+          for (const row of sameTsRes.rows.map(normalizeHazmatRow)) {
+            if (!seen.has(row.id)) {
+              pageItems.push(row);
+              seen.add(row.id);
+            }
+          }
+          const moreAfterBoundary = await query(
+            `SELECT 1 FROM hazardous_chemicals
+             WHERE active = true AND updated_at > $1
+             LIMIT 1`,
+            [boundaryTs]
+          );
+          itemsHasMore = moreAfterBoundary.rowCount > 0;
+        }
+        rawItems = pageItems;
+        if (itemsHasMore) {
+          itemsNextSince = boundaryTs;
+        }
       }
+
+      // 2. 拉取软删除记录（包括 since=0 首次同步，确保新装 App 下线管理员已删除的 seed-* 条目）
+      const delLimit = 1000;
+      const delRes = await query(
+        `SELECT id, updated_at FROM hazardous_chemicals
+         WHERE active = false AND updated_at > $1
+         ORDER BY updated_at ASC, id ASC
+         LIMIT $2`,
+        [sinceMs, delLimit + 1]
+      );
+      let rawDeleted = delRes.rows.map(normalizeHazmatRow);
+      let delHasMore = rawDeleted.length > delLimit;
+      let delNextSince = null;
+
+      if (delHasMore) {
+        const pageDel = rawDeleted.slice(0, delLimit);
+        const overflowDel = rawDeleted[delLimit];
+        const boundaryTs = pageDel[pageDel.length - 1].updated_at;
+        if (overflowDel.updated_at === boundaryTs) {
+          const sameTsDel = await query(
+            `SELECT id, updated_at FROM hazardous_chemicals
+             WHERE active = false AND updated_at = $1
+             ORDER BY id ASC`,
+            [boundaryTs]
+          );
+          const seen = new Set(pageDel.map((r) => r.id));
+          for (const row of sameTsDel.rows.map(normalizeHazmatRow)) {
+            if (!seen.has(row.id)) {
+              pageDel.push(row);
+              seen.add(row.id);
+            }
+          }
+          const moreDelAfter = await query(
+            `SELECT 1 FROM hazardous_chemicals
+             WHERE active = false AND updated_at > $1
+             LIMIT 1`,
+            [boundaryTs]
+          );
+          delHasMore = moreDelAfter.rowCount > 0;
+        }
+        rawDeleted = pageDel;
+        if (delHasMore) {
+          delNextSince = boundaryTs;
+        }
+      }
+
+      const hasMore = itemsHasMore || delHasMore;
+      const candidateCursors = [itemsNextSince, delNextSince].filter((v) => typeof v === 'number');
+      const nextSince = hasMore && candidateCursors.length > 0
+        ? Math.min(...candidateCursors)
+        : serverTime;
+
       return {
-        items: itemsRes.rows.map(normalizeHazmatRow),
-        deleted_ids: deletedIds,
-        server_time: Date.now()
+        items: rawItems,
+        deleted_ids: rawDeleted.map((row) => row.id),
+        has_more: hasMore,
+        next_since: nextSince,
+        server_time: serverTime
       };
     },
 

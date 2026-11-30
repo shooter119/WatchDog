@@ -277,13 +277,15 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
   const importData = await importRes.json();
   assert.equal(importData.imported, 1);
 
-  // Web admin hazmats view covers all 180-item categories, page-size selector & default sign color
+  // Web admin hazmats view covers all 180-item categories (incl. class 2 for seed-1950),
+  // page-size selector, remainingAliases count, page reset on add & default sign color
   const hazmatIndexSrc = fs.readFileSync(path.join(adminDir, 'js', 'views', 'hazmats', 'index.js'), 'utf8');
   const hazmatModalSrc = fs.readFileSync(path.join(adminDir, 'js', 'views', 'hazmats', 'form-modal.js'), 'utf8');
-  for (const cat of ['2.1', '2.2', '2.3', '4.1', '4.2', '4.3', '9']) {
+  for (const cat of ['2', '2.1', '2.2', '2.3', '4.1', '4.2', '4.3', '9']) {
     assert.ok(hazmatIndexSrc.includes(`value: '${cat}'`), `missing category filter ${cat}`);
   }
   assert.ok(hazmatIndexSrc.includes('PAGE_SIZE_OPTIONS'));
+  assert.ok(hazmatIndexSrc.includes('remainingAliases'));
   assert.ok(hazmatModalSrc.includes("value: 'default'"));
 });
 

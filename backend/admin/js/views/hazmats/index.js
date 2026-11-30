@@ -121,6 +121,7 @@ export function createHazmatsView() {
         },
       },
       el('option', { value: '' }, '全部危险类别'),
+      el('option', { value: '2' }, '第2类 气体（含气雾剂）'),
       el('option', { value: '2.1' }, '第2.1类 易燃气体'),
       el('option', { value: '2.2' }, '第2.2类 不燃/氧化气体'),
       el('option', { value: '2.3' }, '第2.3类 毒性气体'),
@@ -155,7 +156,12 @@ export function createHazmatsView() {
     const addBtn = el('button', {
       type: 'button',
       className: 'btn btn-primary btn-sm',
-      onClick: () => openHazmatFormModal(null, { onSaved: () => loadList() }),
+      onClick: () => openHazmatFormModal(null, {
+        onSaved: () => {
+          currentPage = 0;
+          return loadList();
+        },
+      }),
     }, '+ 新增危化品');
 
     const importBtn = el('button', {
@@ -255,11 +261,12 @@ export function createHazmatsView() {
         if (item.matched_alias) {
           aliasNodes.push(el('span', { className: 'alias-hit-tag' }, `命中别名：${item.matched_alias}`));
         }
-        aliases.filter((a) => a !== item.matched_alias).slice(0, 3).forEach((a) => {
+        const remainingAliases = aliases.filter((a) => a !== item.matched_alias);
+        remainingAliases.slice(0, 3).forEach((a) => {
           aliasNodes.push(el('span', { className: 'alias-tag' }, a));
         });
-        if (aliases.length > 3) {
-          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${aliases.length - 3}`));
+        if (remainingAliases.length > 3) {
+          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${remainingAliases.length - 3}`));
         }
 
         const viewBtn = el('button', {

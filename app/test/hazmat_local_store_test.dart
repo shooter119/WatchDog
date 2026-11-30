@@ -187,6 +187,81 @@ void main() {
     expect(customHits.first.nameCn, '大队新增特种溶剂');
   });
 
+  test('首次同步下发软删除的 seed-* 持久生效，种子升级重载时绝不误复活', () async {
+    final api = _FakeSyncApi();
+    api.onSync = (since) {
+      expect(since, 0);
+      return const HazmatSyncResult(
+        serverTime: 1700000400000,
+        deletedIds: ['seed-1075'],
+        hasMore: false,
+      );
+    };
+
+    await store.syncFromServer(api);
+    expect(await store.countAll(), 179);
+    expect(await store.search(query: '1075'), isEmpty);
+
+    // 模拟未来 App 升级种子版本号触发重载：将 seed_version 置 0 后新建 store 实例
+    await db.update(
+      'hazmat_meta',
+      {'value': '0'},
+      where: 'key = ?',
+      whereArgs: ['seed_version'],
+    );
+    final reloadedStore = HazmatLocalStore.forDatabase(db);
+    expect(await reloadedStore.countAll(), 179);
+    expect(await reloadedStore.search(query: '1075'), isEmpty);
+  });
+
+  test('多页增量同步在 hasMore=true 时使用 nextSince 续拉，绝不提前推进到 serverTime', () async {
+    final api = _FakeSyncApi();
+    var callCount = 0;
+    api.onSync = (since) {
+      callCount++;
+      if (callCount == 1) {
+        expect(since, 0);
+        return const HazmatSyncResult(
+          serverTime: 1700000900000,
+          hasMore: true,
+          nextSince: 1700000100000,
+          items: [
+            HazmatItem(
+              id: 'page-1-item',
+              nameCn: '分页测试剂一',
+              unNumber: '9911',
+              updatedAt: 1700000100000,
+              source: 'server',
+            ),
+          ],
+        );
+      }
+      expect(since, 1700000100000);
+      return const HazmatSyncResult(
+        serverTime: 1700000900000,
+        hasMore: false,
+        nextSince: 1700000900000,
+        items: [
+          HazmatItem(
+            id: 'page-2-item',
+            nameCn: '分页测试剂二',
+            unNumber: '9912',
+            updatedAt: 1700000200000,
+            source: 'server',
+          ),
+        ],
+      );
+    };
+
+    final summary = await store.syncFromServer(api, pageSize: 1);
+    expect(callCount, 2);
+    expect(api.requestedSince, [0, 1700000100000]);
+    expect(summary.upserted, 2);
+    expect(await store.getLastSyncAt(), 1700000900000);
+    expect((await store.search(query: '9911')).first.nameCn, '分页测试剂一');
+    expect((await store.search(query: '9912')).first.nameCn, '分页测试剂二');
+  });
+
   test('formatShareText 输出纯文本处置要点并在 AI 来源时附带警示', () {
     const seedItem = HazmatItem(
       id: 'seed-1428',

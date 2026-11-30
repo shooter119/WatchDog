@@ -40,6 +40,7 @@ class HazmatLocalStore {
   int _memorySeedVersion = 0;
   int _memoryLastSyncAt = 0;
   final Map<String, HazmatItem> _memoryItems = <String, HazmatItem>{};
+  final Set<String> _memoryDeletedIds = <String>{};
 
   HazmatLocalStore._()
       : _injectedDb = null,
@@ -119,6 +120,12 @@ class HazmatLocalStore {
         value TEXT NOT NULL
       )
     ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS hazmat_deleted_ids (
+        id TEXT PRIMARY KEY,
+        deleted_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
   }
 
   Future<({int version, List<HazmatItem> items})> _readSeedAsset() async {
@@ -173,6 +180,11 @@ class HazmatLocalStore {
     }
 
     await db.transaction((txn) async {
+      final deletedRows = await txn.query('hazmat_deleted_ids', columns: ['id']);
+      final deletedSet = deletedRows
+          .map((r) => (r['id'] ?? '').toString().trim())
+          .where((id) => id.isNotEmpty)
+          .toSet();
       await txn.delete(
         'hazmat_items',
         where: 'source = ?',
@@ -180,6 +192,7 @@ class HazmatLocalStore {
       );
       final batch = txn.batch();
       for (final item in seed.items) {
+        if (deletedSet.contains(item.id)) continue;
         batch.insert(
           'hazmat_items',
           _rowFromItem(item),
@@ -202,6 +215,7 @@ class HazmatLocalStore {
     }
     _memoryItems.removeWhere((_, item) => item.source == 'seed');
     for (final item in seed.items) {
+      if (_memoryDeletedIds.contains(item.id)) continue;
       _memoryItems[item.id] = item;
     }
     _memorySeedVersion = seed.version;
@@ -391,35 +405,88 @@ class HazmatLocalStore {
     return 0;
   }
 
+  /// 根据同步分页响应计算是否继续翻页与下一次游标，严禁在 hasMore=true 时将游标推进至 serverTime。
+  static ({bool hasMore, int nextCursor}) resolveSyncCursor(
+    HazmatSyncResult res, {
+    required int currentSince,
+    required int pageSize,
+  }) {
+    final inferredHasMore = res.hasMore ?? (res.items.length >= pageSize);
+    if (!inferredHasMore) {
+      final finalCursor = res.serverTime > currentSince
+          ? res.serverTime
+          : currentSince;
+      return (hasMore: false, nextCursor: finalCursor);
+    }
+
+    int candidate = 0;
+    if (res.nextSince != null && res.nextSince! > currentSince) {
+      candidate = res.nextSince!;
+    } else if (res.items.isNotEmpty) {
+      for (final item in res.items) {
+        if (item.updatedAt > candidate) {
+          candidate = item.updatedAt;
+        }
+      }
+    }
+
+    // 防止旧端/异常响应导致游标停滞死循环
+    if (candidate <= currentSince) {
+      return (hasMore: false, nextCursor: currentSince);
+    }
+    return (hasMore: true, nextCursor: candidate);
+  }
+
   /// 将单条同步响应写入本地持久化（供 syncFromServer 与单元测试使用）
-  Future<void> applySyncResult(HazmatSyncResult result) async {
+  Future<void> applySyncResult(
+    HazmatSyncResult result, {
+    int? cursorOverride,
+  }) async {
     await ensureInitialized();
+    final targetCursor = cursorOverride ??
+        ((result.hasMore == true) ? (result.nextSince ?? 0) : result.serverTime);
+
     if (_memoryFallback || _db == null) {
       for (final deletedId in result.deletedIds) {
         _memoryItems.remove(deletedId);
+        _memoryDeletedIds.add(deletedId);
       }
       for (final item in result.items) {
         final normalized = item.copyWith(source: 'server');
+        _memoryDeletedIds.remove(normalized.id);
         _memoryItems[normalized.id] = normalized;
       }
-      if (result.serverTime > _memoryLastSyncAt) {
-        _memoryLastSyncAt = result.serverTime;
+      if (targetCursor > _memoryLastSyncAt) {
+        _memoryLastSyncAt = targetCursor;
       }
       return;
     }
 
     final currentSyncAt = await getLastSyncAt();
-    final nextSyncAt = result.serverTime > currentSyncAt
-        ? result.serverTime
+    final nextSyncAt = targetCursor > currentSyncAt
+        ? targetCursor
         : currentSyncAt;
+    final deletedAt = result.serverTime > 0
+        ? result.serverTime
+        : DateTime.now().millisecondsSinceEpoch;
 
     await _db!.transaction((txn) async {
       final batch = txn.batch();
       for (final deletedId in result.deletedIds) {
         batch.delete('hazmat_items', where: 'id = ?', whereArgs: [deletedId]);
+        batch.insert(
+          'hazmat_deleted_ids',
+          {'id': deletedId, 'deleted_at': deletedAt},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
       for (final item in result.items) {
         final normalized = item.copyWith(source: 'server');
+        batch.delete(
+          'hazmat_deleted_ids',
+          where: 'id = ?',
+          whereArgs: [normalized.id],
+        );
         batch.insert(
           'hazmat_items',
           _rowFromItem(normalized),
@@ -436,29 +503,38 @@ class HazmatLocalStore {
   }
 
   /// 在线静默增量同步服务端标准库（分页拉取，最多 10 页防死循环）
-  Future<HazmatSyncSummary> syncFromServer(ApiClient api) async {
+  Future<HazmatSyncSummary> syncFromServer(
+    ApiClient api, {
+    int pageSize = 500,
+    int maxPages = 10,
+  }) async {
     await ensureInitialized();
     var since = await getLastSyncAt();
     var totalUpserted = 0;
     var totalDeleted = 0;
     var latestServerTime = since;
 
-    for (var page = 0; page < 10; page++) {
-      final res = await api.syncHazmats(since: since, limit: 500);
+    for (var page = 0; page < maxPages; page++) {
+      final res = await api.syncHazmats(since: since, limit: pageSize);
+      final cursor = resolveSyncCursor(
+        res,
+        currentSince: since,
+        pageSize: pageSize,
+      );
       if (res.items.isNotEmpty ||
           res.deletedIds.isNotEmpty ||
-          res.serverTime > since) {
-        await applySyncResult(res);
+          cursor.nextCursor > since) {
+        await applySyncResult(res, cursorOverride: cursor.nextCursor);
       }
       totalUpserted += res.items.length;
       totalDeleted += res.deletedIds.length;
-      if (res.serverTime > latestServerTime) {
-        latestServerTime = res.serverTime;
+      if (cursor.nextCursor > latestServerTime) {
+        latestServerTime = cursor.nextCursor;
       }
-      if (res.items.length < 500 || res.serverTime <= since) {
+      if (!cursor.hasMore) {
         break;
       }
-      since = res.serverTime;
+      since = cursor.nextCursor;
     }
 
     return HazmatSyncSummary(

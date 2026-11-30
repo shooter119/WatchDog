@@ -2,9 +2,13 @@
 -- 以 App 端「危化速查」180 种常见危化品为准，精准清除早期 5 条测试占位数据，
 -- 并全量幂等挂载 180 种常见危化品标准数据（支持重复执行且不覆盖管理员后续新增/修改）。
 
--- 1. 精准清除早期通过 5 条测试表导入的旧占位数据（不误删管理员自建的其他危化品）
-DELETE FROM hazardous_chemicals
+-- 1. 精准软删除早期通过 5 条测试表导入的旧占位数据（不误删管理员自建的其他危化品；
+--    采用软删除以通知已同步过旧 5 条的 App 端在增量同步时自动下线旧 UUID 记录）
+UPDATE hazardous_chemicals
+SET active = false,
+    updated_at = (FLOOR(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT)
 WHERE id NOT LIKE 'seed-%'
+  AND active = true
   AND (
     (un_number = '1203' AND name_cn = '汽油' AND cas_number = '86290-81-5')
     OR (un_number = '1075' AND name_cn = '液化石油气' AND cas_number = '68476-85-7')
