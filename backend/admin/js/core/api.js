@@ -4,6 +4,7 @@ export const ERROR_MESSAGES = {
   ADMIN_ORIGIN_INVALID: '当前访问域名未获后台授权，请核对访问地址',
   ADMIN_FORBIDDEN: '当前账号无权执行此操作',
   ADMIN_CHALLENGE_INVALID: '二维码已过期或被取消，请重新生成',
+  ADMIN_HANDOFF_INVALID: '手机一键登录链接已失效或已使用，请切回火场智控 App 重新打开',
   ADMIN_RATE_LIMITED: '操作过于频繁，请稍后再试',
   ADMIN_ROLE_INVALID: '管理员角色参数无效',
   ADMIN_MEMBER_INVALID: '该成员状态不符合授权要求',

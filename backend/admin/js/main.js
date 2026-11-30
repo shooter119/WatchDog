@@ -1,6 +1,7 @@
 import { $ } from './core/dom.js';
+import { apiRequest } from './core/api.js';
 import { createSessionManager } from './core/session.js';
-import { createRouter, parseRouteFromHash } from './core/router.js';
+import { createRouter, extractHandoffTicket, parseRouteFromHash } from './core/router.js';
 import { initTheme } from './core/theme.js';
 import { closeAllModals, confirmDialog } from './ui/modal.js';
 import { closeDrawer } from './ui/drawer.js';
@@ -204,6 +205,36 @@ async function bootstrap() {
       event.returnValue = '';
     }
   });
+
+  // Mobile one-tap handoff login: capture #handoff=<ticket>, scrub URL immediately, then POST exchange
+  const handoffTicket = extractHandoffTicket(window.location.hash);
+  if (handoffTicket !== null) {
+    history.replaceState(null, '', '/admin/#/sites');
+    if (!handoffTicket) {
+      if (workspaceEl) workspaceEl.hidden = true;
+      loginView.show('手机一键登录链接无效，请切回火场智控 App → 我的 → 打开管理后台重新进入');
+      return;
+    }
+    try {
+      const { data } = await apiRequest('/login/handoff', {
+        method: 'POST',
+        body: { ticket: handoffTicket },
+        suppressUnauthorized: true,
+      });
+      if (data?.member) {
+        session.activate(data.member, data.csrf);
+        toast.success(`欢迎回来，${data.member.real_name || '管理员'}`);
+        return;
+      }
+      if (workspaceEl) workspaceEl.hidden = true;
+      loginView.show('手机一键登录失败，请切回火场智控 App → 我的 → 打开管理后台重试');
+      return;
+    } catch (err) {
+      if (workspaceEl) workspaceEl.hidden = true;
+      loginView.show(err?.message || '手机一键登录链接已失效，请切回火场智控 App → 我的 → 打开管理后台重试');
+      return;
+    }
+  }
 
   // Initial session check
   const restored = await session.restore();

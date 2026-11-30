@@ -6,6 +6,8 @@ const ACTION_LABELS = {
   login: ['登录后台', 'pill-safe'],
   login_confirmed: ['扫码确认', 'pill-info'],
   login_cancelled: ['取消扫码', 'pill-neutral'],
+  mobile_handoff_issued: ['手机发起登录', 'pill-info'],
+  mobile_handoff_login: ['手机一键登录', 'pill-safe'],
   logout: ['退出会话', 'pill-neutral'],
   logout_all: ['全部下线', 'pill-caution'],
   grant_set: ['变更授权', 'pill-info'],

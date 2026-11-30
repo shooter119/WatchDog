@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../api/api_client.dart';
+import '../../features/auth/data/models/admin_handoff.dart';
 import '../../features/auth/ui/admin_scanner_page.dart';
 import '../../features/incident/data/models/incident.dart';
 import '../../features/monitor/ui/monitor_stats_screen.dart';
@@ -35,8 +38,10 @@ class ProfileHubAssembly {
     required this.buildIncidentDetailsRoute,
     required this.onSelectThemeId,
     SettingsStore? settingsStoreOverride,
+    Future<bool> Function(Uri uri, {LaunchMode mode})? launchUrlOverride,
   }) : _gateways = ProfileHubGateways(controller),
-       _ownsStore = settingsStoreOverride == null {
+       _ownsStore = settingsStoreOverride == null,
+       _launchUrl = launchUrlOverride ?? launchUrl {
     _settingsStore = settingsStoreOverride ?? _createSettingsStore();
     _lastProtectedDataEpoch = controller.protectedDataEpoch;
     controller.addListener(_onControllerChanged);
@@ -48,6 +53,7 @@ class ProfileHubAssembly {
   final ValueChanged<String> onSelectThemeId;
   final ProfileHubGateways _gateways;
   final bool _ownsStore;
+  final Future<bool> Function(Uri uri, {LaunchMode mode}) _launchUrl;
 
   late final SettingsStore _settingsStore;
   late int _lastProtectedDataEpoch;
@@ -177,6 +183,7 @@ class ProfileHubAssembly {
         onOpenLoginDevices: openLoginDevices,
         onOpenOfflineReview: openOfflineReview,
         onOpenAdminScanner: openAdminScanner,
+        onOpenMobileAdmin: openMobileAdmin,
         onOpenAbout: openAbout,
         onOpenComponentGallery: openComponentGallery,
         onFlushOpLogs: _flushOpLogs,
@@ -338,6 +345,48 @@ class ProfileHubAssembly {
             AdminScannerPage(gateway: _gateways.buildAdminScannerGateway()),
       ),
     );
+  }
+
+  Future<void> openMobileAdmin(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void showMessage(String message) {
+      if (messenger == null) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    if (controller.api == null) {
+      showMessage('未连接到服务器，请检查网络后重试');
+      return;
+    }
+    try {
+      final issued = await _gateways.createAdminHandoffTicket();
+      final uri = AdminHandoffUri.build(
+        ticket: issued.ticket,
+        origin: issued.origin,
+      );
+      if (uri == null) {
+        showMessage('管理后台地址校验失败，已阻止外部跳转');
+        return;
+      }
+      final launched = await _launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched) {
+        showMessage('未能拉起手机浏览器，请检查系统默认浏览器设置');
+      }
+    } on ApiException catch (e) {
+      if (e.code == 'ADMIN_FORBIDDEN') {
+        showMessage('当前账号无管理后台访问权限');
+      } else if (e.code == 'ADMIN_RATE_LIMITED') {
+        showMessage('操作过于频繁，请稍后再试');
+      } else {
+        showMessage(e.message.isNotEmpty ? e.message : '打开管理后台失败，请稍后重试');
+      }
+    } catch (_) {
+      showMessage('打开管理后台失败，请检查网络后重试');
+    }
   }
 
   void dispose() {

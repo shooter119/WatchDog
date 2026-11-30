@@ -1,5 +1,18 @@
 const VALID_ROUTES = new Set(['sites', 'panos', 'hazmats', 'water-sources', 'access']);
 
+export function extractHandoffTicket(hash = window.location.hash) {
+  const raw = String(hash || '');
+  const match = raw.match(/^#handoff=(.*)$/);
+  if (!match) return null;
+  let decoded = '';
+  try {
+    decoded = decodeURIComponent(match[1]);
+  } catch {
+    decoded = match[1];
+  }
+  return decoded.trim();
+}
+
 export function parseRouteFromHash(hash = window.location.hash) {
   const cleaned = String(hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0].trim();
   return VALID_ROUTES.has(cleaned) ? cleaned : 'sites';

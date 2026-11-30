@@ -124,11 +124,11 @@ export function createLoginView({ session, onLoginSuccess }) {
     }
   }
 
-  async function refreshChallenge() {
+  async function refreshChallenge({ preserveError = false } = {}) {
     if (!visible) return;
     const currentGen = ++generation;
     stopTimersAndRequests();
-    setInlineError('');
+    if (!preserveError) setInlineError('');
     if (qrExpiredOverlay) qrExpiredOverlay.hidden = true;
     if (refreshBtn) refreshBtn.hidden = false;
     if (countdownEl) {
@@ -186,7 +186,7 @@ export function createLoginView({ session, onLoginSuccess }) {
     visible = true;
     if (loginSection) loginSection.hidden = false;
     setInlineError(reason);
-    refreshChallenge();
+    refreshChallenge({ preserveError: Boolean(reason) });
   }
 
   function hide() {

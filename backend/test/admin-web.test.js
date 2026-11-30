@@ -504,3 +504,46 @@ test('危化品表格排版 CSS 与交互纯函数：列宽防折行、两行摘
   );
   assert.deepEqual(flipped, { left: 948, top: 572 });
 });
+
+test('手机一键登录前端与 P0 移动端兜底适配：#handoff 解析、URL 擦除、错误文案、审计标签与窄屏 CSS', async () => {
+  const routerMod = await import(pathToFileURL(path.join(adminDir, 'js', 'core', 'router.js')).href);
+  const apiMod = await import(pathToFileURL(path.join(adminDir, 'js', 'core', 'api.js')).href);
+
+  assert.equal(routerMod.extractHandoffTicket('#/sites'), null);
+  assert.equal(routerMod.extractHandoffTicket(''), null);
+  assert.equal(routerMod.extractHandoffTicket('#handoff='), '');
+  assert.equal(routerMod.extractHandoffTicket('#handoff=abc_123-XYZ'), 'abc_123-XYZ');
+  assert.equal(routerMod.extractHandoffTicket('#handoff=abc%2D123'), 'abc-123');
+
+  assert.ok(apiMod.ERROR_MESSAGES.ADMIN_HANDOFF_INVALID);
+  assert.match(apiMod.ERROR_MESSAGES.ADMIN_HANDOFF_INVALID, /火场智控 App/);
+
+  const mainJs = fs.readFileSync(path.join(adminDir, 'js', 'main.js'), 'utf8');
+  assert.match(mainJs, /extractHandoffTicket/);
+  assert.match(mainJs, /history\.replaceState\(null,\s*'',\s*'\/admin\/#\/sites'\)/);
+  assert.match(mainJs, /\/login\/handoff/);
+  assert.ok(
+    mainJs.indexOf("history.replaceState(null, '', '/admin/#/sites')") < mainJs.indexOf("'/login/handoff'"),
+    'must scrub #handoff from URL before POST /login/handoff',
+  );
+
+  const accessJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'access', 'index.js'), 'utf8');
+  assert.match(accessJs, /mobile_handoff_issued:/);
+  assert.match(accessJs, /mobile_handoff_login:/);
+
+  const indexHtml = fs.readFileSync(path.join(adminDir, 'index.html'), 'utf8');
+  assert.match(indexHtml, /id="login-mobile-guide"/);
+  assert.match(indexHtml, /火场智控 App/);
+
+  const layoutCss = fs.readFileSync(path.join(adminDir, 'css', 'layout.css'), 'utf8');
+  assert.match(layoutCss, /\.login-mobile-guide\s*\{[^}]*display:\s*none/i);
+
+  const componentsCss = fs.readFileSync(path.join(adminDir, 'css', 'components.css'), 'utf8');
+  assert.match(componentsCss, /@media\s*\(max-width:\s*640px\)/i);
+  assert.match(componentsCss, /font-size:\s*16px/i);
+  assert.match(componentsCss, /padding:\s*8px/i);
+
+  const viewsCss = fs.readFileSync(path.join(adminDir, 'css', 'views.css'), 'utf8');
+  assert.match(viewsCss, /minmax\(min\(100%,\s*280px\),\s*1fr\)/i);
+  assert.match(viewsCss, /@media\s*\(hover:\s*none\)/i);
+});

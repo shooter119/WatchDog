@@ -19,6 +19,7 @@ function createAdminRouter(auth, { origin = 'https://fireman119.xyz', sites, fil
   const router = express.Router();
   const challengeLimiter = new MinuteRateLimiter();
   const claimLimiter = new MinuteRateLimiter();
+  const handoffLimiter = new MinuteRateLimiter();
   const normalizedOrigin = String(origin || 'https://fireman119.xyz').replace(/\/+$/, '');
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -33,6 +34,9 @@ function createAdminRouter(auth, { origin = 'https://fireman119.xyz', sites, fil
       return res.status(429).json({ code: 'ADMIN_RATE_LIMITED', error: 'ADMIN_RATE_LIMITED' });
     }
     if (req.path === '/login/claim' && claimLimiter.isLimited(req.ip, 240)) {
+      return res.status(429).json({ code: 'ADMIN_RATE_LIMITED', error: 'ADMIN_RATE_LIMITED' });
+    }
+    if (req.path === '/login/handoff' && handoffLimiter.isLimited(req.ip, 30)) {
       return res.status(429).json({ code: 'ADMIN_RATE_LIMITED', error: 'ADMIN_RATE_LIMITED' });
     }
     next();
@@ -54,6 +58,13 @@ function createAdminRouter(auth, { origin = 'https://fireman119.xyz', sites, fil
     const body = safeBody(req);
     const result = await auth.claim(body.id, cookie(req, BROWSER));
     if (!result) return res.status(202).json({ state: 'pending' });
+    res.cookie(SESSION, result.token, { ...cookieOptions, maxAge: 8 * 3600000 });
+    res.clearCookie(BROWSER, cookieOptions);
+    return res.json({ member: result.member, csrf: result.csrf });
+  }));
+  router.post('/login/handoff', wrap(async (req, res) => {
+    const body = safeBody(req);
+    const result = await auth.consumeHandoffTicket(body.ticket);
     res.cookie(SESSION, result.token, { ...cookieOptions, maxAge: 8 * 3600000 });
     res.clearCookie(BROWSER, cookieOptions);
     return res.json({ member: result.member, csrf: result.csrf });
@@ -88,9 +99,11 @@ function createAdminRouter(auth, { origin = 'https://fireman119.xyz', sites, fil
   return router;
 }
 
-function createAdminAppRouter(auth) {
+function createAdminAppRouter(auth, { origin = 'https://fireman119.xyz' } = {}) {
   const router = express.Router();
   const limiter = new MinuteRateLimiter();
+  const handoffLimiter = new MinuteRateLimiter();
+  const normalizedOrigin = String(origin || 'https://fireman119.xyz').replace(/\/+$/, '');
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (!req.auth?.memberId) return res.status(401).json({ code: 'SESSION_REQUIRED', error: 'SESSION_REQUIRED' });
@@ -102,6 +115,17 @@ function createAdminAppRouter(auth) {
     const body = safeBody(req);
     await auth.confirm(body.id, body.scan, req.auth.memberId, body.cancel === true);
     res.json({ ok: true });
+  }));
+  router.post('/handoff-ticket', wrap(async (req, res) => {
+    if (handoffLimiter.isLimited(req.auth.memberId, 10)) {
+      return res.status(429).json({ code: 'ADMIN_RATE_LIMITED', error: 'ADMIN_RATE_LIMITED' });
+    }
+    const issued = await auth.issueHandoffTicket(req.auth.memberId);
+    res.json({
+      ticket: issued.ticket,
+      expiresInMs: issued.expiresInMs,
+      origin: normalizedOrigin,
+    });
   }));
   return router;
 }

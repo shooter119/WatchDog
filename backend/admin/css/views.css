@@ -1011,4 +1011,55 @@
       gap: 4px;
     }
   }
+
+  /* P0 Narrow-screen Overflow Fixes & Compact Sticky Action Bar */
+  @media (max-width: 640px) {
+    .filter-group {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .filter-group .field-control,
+    .filter-group .select-control {
+      min-width: 0;
+      max-width: none;
+      width: 100%;
+      flex: 1 1 100%;
+    }
+
+    .water-unit-bar .select-control,
+    .pano-check-row input[type="text"] {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .members-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    }
+
+    .sticky-action-bar {
+      bottom: 8px;
+      padding: 10px 12px;
+      gap: 8px;
+    }
+
+    .sticky-action-status {
+      display: none;
+    }
+
+    .sticky-action-buttons {
+      width: 100%;
+    }
+
+    .sticky-action-buttons .btn {
+      flex: 1 1 0;
+    }
+  }
+
+  /* Disable hover-only risk popover on touch devices; row tap opens full drawer */
+  @media (hover: none) {
+    .hazmat-risk-popover {
+      display: none !important;
+    }
+  }
 }
