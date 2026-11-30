@@ -197,3 +197,188 @@ test('平台管理员按组织筛选成员', async () => {
   assert.deepEqual([...new Set(filtered.map((item) => item.unit_id))], ['u2']);
   assert.ok(filtered.every((item) => item.real_name === '另一组织成员'));
 });
+
+test('手机一键登录票据：权限强校验、60秒过期、并发原子消费、重放拒绝与撤权/触发器作废', async () => {
+  // 普通成员与待审成员拒绝签发
+  await store.query("INSERT INTO unit_members(id,unit_id,real_name,role,review_status,created_at,updated_at) VALUES('pending-admin','u','待审管理员','admin','pending',1,1)");
+  await rejects(() => auth.issueHandoffTicket('ordinary'), 'ADMIN_FORBIDDEN');
+  await rejects(() => auth.issueHandoffTicket('other'), 'ADMIN_FORBIDDEN');
+  await rejects(() => auth.issueHandoffTicket('pending-admin'), 'ADMIN_FORBIDDEN');
+
+  // 正常签发、并发消费仅成功一次、二次重放拒绝、写入审计日志
+  const issued = await auth.issueHandoffTicket('platform');
+  assert.equal(issued.expiresInMs, 60000);
+  assert.ok(typeof issued.ticket === 'string' && issued.ticket.length >= 43);
+  const stored = (await store.query('SELECT ticket_hash, consumed_at FROM admin_handoff_tickets WHERE member_id=$1 ORDER BY created_at DESC LIMIT 1', ['platform'])).rows[0];
+  assert.notEqual(stored.ticket_hash, issued.ticket);
+  assert.equal(stored.consumed_at, null);
+
+  const race = await Promise.allSettled([
+    auth.consumeHandoffTicket(issued.ticket),
+    auth.consumeHandoffTicket(issued.ticket),
+  ]);
+  assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(race.filter((r) => r.status === 'rejected' && r.reason?.code === 'ADMIN_HANDOFF_INVALID').length, 1);
+  const session = race.find((r) => r.status === 'fulfilled').value;
+  assert.equal(session.member.id, 'platform');
+  assert.equal((await auth.session(session.token, session.csrf, true)).id, 'platform');
+  await rejects(() => auth.consumeHandoffTicket(issued.ticket), 'ADMIN_HANDOFF_INVALID');
+  await rejects(() => auth.consumeHandoffTicket(''), 'ADMIN_HANDOFF_INVALID');
+  await rejects(() => auth.consumeHandoffTicket('non-existent-ticket'), 'ADMIN_HANDOFF_INVALID');
+
+  const auditActions = (await store.query("SELECT action FROM admin_audit WHERE actor_id='platform'")).rows.map((r) => r.action);
+  assert.ok(auditActions.includes('mobile_handoff_issued'));
+  assert.ok(auditActions.includes('mobile_handoff_login'));
+
+  // 60 秒后过期拒绝
+  const expiring = await auth.issueHandoffTicket('platform');
+  time += 60000;
+  await rejects(() => auth.consumeHandoffTicket(expiring.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // setGrant 撤权立即作废未消费票据
+  await auth.setGrant('platform', 'manager', 'unit_admin');
+  const revokedTicket = await auth.issueHandoffTicket('manager');
+  await auth.setGrant('platform', 'manager', null);
+  await rejects(() => auth.consumeHandoffTicket(revokedTicket.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // 成员角色变更触发器立即作废未消费票据（即使再改回原角色也不能复活）
+  await auth.setGrant('platform', 'manager', 'unit_admin');
+  const roleChangedTicket = await auth.issueHandoffTicket('manager');
+  await store.query("UPDATE unit_members SET role='member' WHERE id='manager'");
+  await store.query("UPDATE unit_members SET role='manager' WHERE id='manager'");
+  await rejects(() => auth.consumeHandoffTicket(roleChangedTicket.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // 成员停用触发器立即作废未消费票据
+  const disabledTicket = await auth.issueHandoffTicket('manager');
+  await store.query("UPDATE unit_members SET status='disabled' WHERE id='manager'");
+  await store.query("UPDATE unit_members SET status='active' WHERE id='manager'");
+  await rejects(() => auth.consumeHandoffTicket(disabledTicket.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // logout(token, true) 全部下线同步作废未消费 handoff 票据，单会话退出不作废
+  const mgrSession = await login('manager');
+  const singleLogoutTicket = await auth.issueHandoffTicket('manager');
+  await auth.logout(mgrSession.token, false);
+  const redeemedAfterSingleLogout = await auth.consumeHandoffTicket(singleLogoutTicket.ticket);
+  assert.equal(redeemedAfterSingleLogout.member.id, 'manager');
+  const pendingBeforeLogoutAll = await auth.issueHandoffTicket('manager');
+  await auth.logout(redeemedAfterSingleLogout.token, true);
+  await rejects(() => auth.consumeHandoffTicket(pendingBeforeLogoutAll.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // 二次校验发现无有效后台身份时统一返回 401 ADMIN_HANDOFF_INVALID（不暴露 403 防枚举）
+  const directRevokeTicket = await auth.issueHandoffTicket('manager');
+  await store.query("DELETE FROM admin_grants WHERE member_id='manager'");
+  await assert.rejects(
+    () => auth.consumeHandoffTicket(directRevokeTicket.ticket),
+    { code: 'ADMIN_HANDOFF_INVALID', status: 401 },
+  );
+  await auth.setGrant('platform', 'manager', null);
+});
+
+test('HTTP 手机一键登录路由：App 侧签发限流、同源校验、Cookie 写入与兑换限流', async () => {
+  const { createAdminAppRouter, createAdminRouter } = require('../src/admin-router');
+  const express = require('express');
+  const handoffApp = express();
+  handoffApp.use(express.json());
+  handoffApp.use('/api/admin', createAdminRouter(auth, { origin: 'https://fireman119.xyz' }));
+  handoffApp.use('/api/admin-app', (req, _res, next) => {
+    const memberId = req.get('X-Test-Member');
+    if (memberId) req.auth = { memberId };
+    next();
+  }, createAdminAppRouter(auth, { origin: 'https://fireman119.xyz/' }));
+  const handoffServer = handoffApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => handoffServer.once('listening', resolve));
+  const handoffBase = `http://127.0.0.1:${handoffServer.address().port}`;
+  try {
+    // 未认证与普通成员被拒绝
+    const unauth = await fetch(`${handoffBase}/api/admin-app/handoff-ticket`, { method: 'POST' });
+    assert.equal(unauth.status, 401);
+    const forbidden = await fetch(`${handoffBase}/api/admin-app/handoff-ticket`, {
+      method: 'POST',
+      headers: { 'X-Test-Member': 'ordinary' },
+    });
+    assert.equal(forbidden.status, 403);
+    assert.equal((await forbidden.json()).code, 'ADMIN_FORBIDDEN');
+
+    // 正常签发返回 ticket, expiresInMs, 规范化 origin
+    const issueRes = await fetch(`${handoffBase}/api/admin-app/handoff-ticket`, {
+      method: 'POST',
+      headers: { 'X-Test-Member': 'platform' },
+    });
+    assert.equal(issueRes.status, 200);
+    const issued = await issueRes.json();
+    assert.equal(issued.expiresInMs, 60000);
+    assert.equal(issued.origin, 'https://fireman119.xyz');
+    assert.ok(issued.ticket);
+
+    // 错误 Origin 必须被 403 拒绝（且不消费票据）
+    const badOrigin = await fetch(`${handoffBase}/api/admin/login/handoff`, {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: issued.ticket }),
+    });
+    assert.equal(badOrigin.status, 403);
+    assert.equal((await badOrigin.json()).code, 'ADMIN_ORIGIN_INVALID');
+
+    // 正确 Origin 兑换成功，写入 HttpOnly; Secure; SameSite=Strict Cookie 且不返回 token
+    const redeemRes = await fetch(`${handoffBase}/api/admin/login/handoff`, {
+      method: 'POST',
+      headers: { Origin: 'https://fireman119.xyz', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: issued.ticket }),
+    });
+    assert.equal(redeemRes.status, 200);
+    const setCookies = redeemRes.headers.getSetCookie();
+    const sessionCookieHeader = setCookies.find((c) => c.startsWith('__Host-watchdog_admin='));
+    assert.ok(sessionCookieHeader);
+    assert.match(sessionCookieHeader, /HttpOnly/);
+    assert.match(sessionCookieHeader, /Secure/);
+    assert.match(sessionCookieHeader, /SameSite=Strict/);
+    assert.match(sessionCookieHeader, /Path=\//);
+    const redeemed = await redeemRes.json();
+    assert.equal(redeemed.member.id, 'platform');
+    assert.ok(redeemed.csrf);
+    assert.equal(redeemed.token, undefined);
+
+    // 重放返回 401 ADMIN_HANDOFF_INVALID
+    const replay = await fetch(`${handoffBase}/api/admin/login/handoff`, {
+      method: 'POST',
+      headers: { Origin: 'https://fireman119.xyz', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: issued.ticket }),
+    });
+    assert.equal(replay.status, 401);
+    assert.equal((await replay.json()).code, 'ADMIN_HANDOFF_INVALID');
+
+    // App 侧按 memberId 限流：第 11 次触发 429
+    for (let i = 0; i < 9; i += 1) {
+      const ok = await fetch(`${handoffBase}/api/admin-app/handoff-ticket`, {
+        method: 'POST',
+        headers: { 'X-Test-Member': 'platform' },
+      });
+      assert.equal(ok.status, 200);
+    }
+    const limitedIssue = await fetch(`${handoffBase}/api/admin-app/handoff-ticket`, {
+      method: 'POST',
+      headers: { 'X-Test-Member': 'platform' },
+    });
+    assert.equal(limitedIssue.status, 429);
+    assert.equal((await limitedIssue.json()).code, 'ADMIN_RATE_LIMITED');
+
+    // Web 兑换侧按 IP 限流：超过 30 次/分钟触发 429（前面已调用 2 次）
+    for (let i = 0; i < 28; i += 1) {
+      const r = await fetch(`${handoffBase}/api/admin/login/handoff`, {
+        method: 'POST',
+        headers: { Origin: 'https://fireman119.xyz', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticket: 'invalid' }),
+      });
+      assert.equal(r.status, 401);
+    }
+    const limitedRedeem = await fetch(`${handoffBase}/api/admin/login/handoff`, {
+      method: 'POST',
+      headers: { Origin: 'https://fireman119.xyz', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: 'invalid' }),
+    });
+    assert.equal(limitedRedeem.status, 429);
+    assert.equal((await limitedRedeem.json()).code, 'ADMIN_RATE_LIMITED');
+  } finally {
+    await new Promise((resolve) => handoffServer.close(resolve));
+  }
+});

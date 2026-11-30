@@ -523,3 +523,122 @@ test('危化品表格排版 CSS 与交互纯函数：列宽防折行、两行摘
   );
   assert.deepEqual(flipped, { left: 948, top: 572 });
 });
+
+test('手机一键登录前端与 P0 移动端兜底适配：#handoff 解析、URL 擦除、错误文案、审计标签与窄屏 CSS', async () => {
+  const routerMod = await import(pathToFileURL(path.join(adminDir, 'js', 'core', 'router.js')).href);
+  const apiMod = await import(pathToFileURL(path.join(adminDir, 'js', 'core', 'api.js')).href);
+
+  assert.equal(routerMod.extractHandoffTicket('#/sites'), null);
+  assert.equal(routerMod.extractHandoffTicket(''), null);
+  assert.equal(routerMod.extractHandoffTicket('#handoff='), '');
+  assert.equal(routerMod.extractHandoffTicket('#handoff=abc_123-XYZ'), 'abc_123-XYZ');
+  assert.equal(routerMod.extractHandoffTicket('#handoff=abc%2D123'), 'abc-123');
+
+  assert.ok(apiMod.ERROR_MESSAGES.ADMIN_HANDOFF_INVALID);
+  assert.match(apiMod.ERROR_MESSAGES.ADMIN_HANDOFF_INVALID, /火场智控 App/);
+
+  const mainJs = fs.readFileSync(path.join(adminDir, 'js', 'main.js'), 'utf8');
+  assert.match(mainJs, /createHandoffConsumer/);
+  assert.match(mainJs, /window\.addEventListener\('hashchange'/);
+  assert.match(mainJs, /\/login\/handoff/);
+  assert.ok(
+    mainJs.indexOf("window.addEventListener('hashchange'") < mainJs.indexOf('createRouter('),
+    'handoff hashchange listener must be registered before createRouter',
+  );
+
+  // Simulate same-tab reuse via hashchange: handoff listener scrubs URL before POST and router skips #handoff=
+  const hashListeners = [];
+  const origWindow = globalThis.window;
+  const origHistory = globalThis.history;
+  let currentHash = '#/sites';
+  const callLog = [];
+  let resolveExchange;
+  globalThis.window = {
+    location: {
+      get hash() { return currentHash; },
+      set hash(v) { currentHash = v; },
+    },
+    addEventListener(event, fn) {
+      if (event === 'hashchange') hashListeners.push(fn);
+    },
+  };
+  globalThis.history = {
+    replaceState(_state, _title, url) {
+      callLog.push(`replace:${url}`);
+      const idx = String(url).indexOf('#');
+      currentHash = idx >= 0 ? String(url).slice(idx) : '';
+    },
+    pushState(_state, _title, url) {
+      callLog.push(`push:${url}`);
+    },
+  };
+  try {
+    const successes = [];
+    const failures = [];
+    const consumeHandoff = routerMod.createHandoffConsumer({
+      exchangeTicket: (ticket) => {
+        callLog.push(`exchange:${ticket}`);
+        return new Promise((resolve) => {
+          resolveExchange = () => resolve({ member: { id: 'p1', real_name: '张三' }, csrf: 'csrf-1' });
+        });
+      },
+      onSuccess: (member, csrf) => successes.push({ member, csrf }),
+      onFailure: (msg) => failures.push(msg),
+    });
+    globalThis.window.addEventListener('hashchange', () => { void consumeHandoff(); });
+    routerMod.createRouter({
+      getMember: () => ({ id: 'p1', admin_role: 'platform_admin' }),
+      onRouteChange: (route) => callLog.push(`route:${route}`),
+    });
+
+    // Trigger hashchange with #handoff=ticket-abc while already logged in
+    currentHash = '#handoff=ticket-abc';
+    for (const fn of hashListeners) fn();
+    // Immediately scrubbed before POST resolves, and router did NOT navigate
+    assert.deepEqual(callLog, ['replace:/admin/#/sites', 'exchange:ticket-abc']);
+    assert.equal(currentHash, '#/sites');
+
+    // Re-entrant hashchange while in-flight still scrubs URL without duplicating exchange
+    currentHash = '#handoff=ticket-dup';
+    for (const fn of hashListeners) fn();
+    assert.deepEqual(callLog, ['replace:/admin/#/sites', 'exchange:ticket-abc', 'replace:/admin/#/sites']);
+    assert.equal(currentHash, '#/sites');
+
+    resolveExchange();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(successes.length, 1);
+    assert.equal(successes[0].csrf, 'csrf-1');
+    assert.equal(failures.length, 0);
+
+    // Empty #handoff= scrubs URL and reports failure without calling exchange
+    currentHash = '#handoff=';
+    await consumeHandoff();
+    assert.equal(currentHash, '#/sites');
+    assert.equal(failures.length, 1);
+  } finally {
+    if (origWindow === undefined) delete globalThis.window;
+    else globalThis.window = origWindow;
+    if (origHistory === undefined) delete globalThis.history;
+    else globalThis.history = origHistory;
+  }
+
+  const accessJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'access', 'index.js'), 'utf8');
+  assert.match(accessJs, /mobile_handoff_issued:/);
+  assert.match(accessJs, /mobile_handoff_login:/);
+
+  const indexHtml = fs.readFileSync(path.join(adminDir, 'index.html'), 'utf8');
+  assert.match(indexHtml, /id="login-mobile-guide"/);
+  assert.match(indexHtml, /火场智控 App/);
+
+  const layoutCss = fs.readFileSync(path.join(adminDir, 'css', 'layout.css'), 'utf8');
+  assert.match(layoutCss, /\.login-mobile-guide\s*\{[^}]*display:\s*none/i);
+
+  const componentsCss = fs.readFileSync(path.join(adminDir, 'css', 'components.css'), 'utf8');
+  assert.match(componentsCss, /@media\s*\(max-width:\s*640px\)/i);
+  assert.match(componentsCss, /font-size:\s*16px/i);
+  assert.match(componentsCss, /padding:\s*8px/i);
+
+  const viewsCss = fs.readFileSync(path.join(adminDir, 'css', 'views.css'), 'utf8');
+  assert.match(viewsCss, /minmax\(min\(100%,\s*280px\),\s*1fr\)/i);
+  assert.match(viewsCss, /@media\s*\(hover:\s*none\)/i);
+});

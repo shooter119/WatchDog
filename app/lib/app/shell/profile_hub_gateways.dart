@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 import '../../api/api_client.dart';
+import '../../core/network/api_config.dart';
+import '../../core/network/api_http_transport.dart';
+import '../../features/auth/data/auth_repository.dart';
+import '../../features/auth/data/models/admin_handoff.dart';
 import '../../features/auth/data/models/admin_login.dart';
 import '../../features/auth/ui/admin_scanner_page.dart';
 import '../../features/incident/data/models/incident.dart';
@@ -69,6 +73,27 @@ class ProfileHubGateways {
   RosterRepository? buildRosterRepository() {
     final api = controller.api;
     return api == null ? null : _ApiRosterRepository(api);
+  }
+
+  Future<AdminHandoffTicket> createAdminHandoffTicket() async {
+    final api = controller.api;
+    if (api == null) {
+      throw ApiException('未连接服务端', statusCode: 401, code: 'SESSION_INVALID');
+    }
+    final transport = ApiHttpTransport(
+      ApiConfig(
+        baseUrl: api.baseUrl, incidentId: api.incidentId,
+        apiToken: api.apiToken, deviceId: api.deviceId,
+        actorName: api.actorName, unitId: api.unitId,
+        unitCode: api.unitCode, sessionToken: api.sessionToken,
+        onAuthenticationFailure: api.onAuthenticationFailure,
+      ),
+    );
+    try {
+      return await AuthRepository(transport).createAdminHandoffTicket();
+    } finally {
+      transport.dispose();
+    }
   }
 
   VideoRepository? buildVideoRepository() => _fieldTools.buildVideoRepository();

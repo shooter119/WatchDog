@@ -42,6 +42,7 @@ function createAdminAuth(store, now = Date.now, { onGrantChanged } = {}) {
         ON CONFLICT(member_id) DO UPDATE SET role=$2, granted_by=$3, updated_at=$4`, [memberId, role, actorId, now()]);
       await query('UPDATE admin_sessions SET revoked_at=$2 WHERE member_id=$1 AND revoked_at IS NULL', [memberId, now()]);
       await query("UPDATE admin_challenges SET state='cancelled' WHERE member_id=$1 AND state='confirmed'", [memberId]);
+      await query('UPDATE admin_handoff_tickets SET consumed_at=$2 WHERE member_id=$1 AND consumed_at IS NULL', [memberId, now()]);
       await audit(actorId, bootstrap ? 'admin_initialized' : role ? 'grant_set' : 'grant_revoked', memberId);
       if (onGrantChanged) await onGrantChanged(target);
     });
@@ -102,8 +103,12 @@ function createAdminAuth(store, now = Date.now, { onGrantChanged } = {}) {
   async function logout(token, all = false) {
     return store.transaction(async () => {
       const member = await session(token, undefined, false, false);
+      const time = now();
       await query(all ? 'UPDATE admin_sessions SET revoked_at=$2 WHERE member_id=$1 AND revoked_at IS NULL'
-        : 'UPDATE admin_sessions SET revoked_at=$2 WHERE token_hash=$1', [all ? member.id : hash(token), now()]);
+        : 'UPDATE admin_sessions SET revoked_at=$2 WHERE token_hash=$1', [all ? member.id : hash(token), time]);
+      if (all) {
+        await query('UPDATE admin_handoff_tickets SET consumed_at=$2 WHERE member_id=$1 AND consumed_at IS NULL', [member.id, time]);
+      }
       await audit(member.id, all ? 'logout_all' : 'logout');
     });
   }
@@ -126,6 +131,42 @@ function createAdminAuth(store, now = Date.now, { onGrantChanged } = {}) {
     const member = await requireIdentity(actorId);
     return query('SELECT id,name FROM units WHERE $1::boolean OR id=$2 ORDER BY name', [member.admin_role === 'platform_admin', member.unit_id]);
   }
-  return { identity, requireIdentity, setGrant, challenge, confirm, claim, session, logout, audit, listMembers, listAudit, listUnits };
+  const HANDOFF_TTL_MS = 60000;
+  async function issueHandoffTicket(memberId) {
+    await requireIdentity(memberId);
+    const id = crypto.randomUUID(), ticket = secret(), time = now();
+    const expiresAt = time + HANDOFF_TTL_MS;
+    await query('DELETE FROM admin_handoff_tickets WHERE expires_at<$1', [time - 86400000]);
+    await query(
+      'INSERT INTO admin_handoff_tickets(id,ticket_hash,member_id,created_at,expires_at) VALUES($1,$2,$3,$4,$5)',
+      [id, hash(ticket), memberId, time, expiresAt],
+    );
+    await audit(memberId, 'mobile_handoff_issued');
+    return { ticket, expiresAt, expiresInMs: HANDOFF_TTL_MS };
+  }
+  async function consumeHandoffTicket(ticket) {
+    const raw = typeof ticket === 'string' ? ticket.trim() : '';
+    if (!raw) fail('ADMIN_HANDOFF_INVALID', 401);
+    return store.transaction(async () => {
+      const time = now();
+      const rows = await query(
+        'UPDATE admin_handoff_tickets SET consumed_at=$1 WHERE ticket_hash=$2 AND consumed_at IS NULL AND expires_at>$1 RETURNING member_id',
+        [time, hash(raw)],
+      );
+      if (!rows.length) fail('ADMIN_HANDOFF_INVALID', 401);
+      const member = await identity(rows[0].member_id);
+      if (!member) fail('ADMIN_HANDOFF_INVALID', 401);
+      const token = secret(), csrf = hash(`csrf:${token}`);
+      await query(`INSERT INTO admin_sessions(token_hash,member_id,csrf_hash,created_at,last_seen_at)
+        VALUES($1,$2,$3,$4,$4)`, [hash(token), member.id, hash(csrf), time]);
+      await audit(member.id, 'mobile_handoff_login');
+      return { token, csrf, member };
+    });
+  }
+  return {
+    identity, requireIdentity, setGrant, challenge, confirm, claim,
+    issueHandoffTicket, consumeHandoffTicket,
+    session, logout, audit, listMembers, listAudit, listUnits,
+  };
 }
 module.exports = { createAdminAuth, hash };

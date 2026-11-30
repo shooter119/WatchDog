@@ -1,6 +1,7 @@
 import { $ } from './core/dom.js';
+import { apiRequest } from './core/api.js';
 import { createSessionManager } from './core/session.js';
-import { createRouter, parseRouteFromHash } from './core/router.js';
+import { createRouter, createHandoffConsumer, parseRouteFromHash } from './core/router.js';
 import { initTheme } from './core/theme.js';
 import { closeAllModals, confirmDialog } from './ui/modal.js';
 import { closeDrawer } from './ui/drawer.js';
@@ -87,6 +88,42 @@ async function bootstrap() {
   const waterSourcesView = createWaterSourcesView({ getMember: session.getMember });
   const accessView = createAccessView();
 
+  const loginView = createLoginView({
+    session,
+    onLoginSuccess: (member, csrf) => {
+      session.activate(member, csrf);
+      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
+    },
+  });
+
+  // Mobile one-tap handoff consumer (registered BEFORE router hashchange listener)
+  const consumeHandoffIfPresent = createHandoffConsumer({
+    exchangeTicket: async (ticket) => {
+      const { data } = await apiRequest('/login/handoff', {
+        method: 'POST',
+        body: { ticket },
+        suppressUnauthorized: true,
+      });
+      return data;
+    },
+    onSuccess: (member, csrf) => {
+      session.activate(member, csrf);
+      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
+    },
+    onFailure: (message) => {
+      if (session.getMember()) {
+        toast.error(message);
+      } else {
+        if (workspaceEl) workspaceEl.hidden = true;
+        loginView.show(message);
+      }
+    },
+  });
+
+  window.addEventListener('hashchange', () => {
+    void consumeHandoffIfPresent();
+  });
+
   const router = createRouter({
     getMember: session.getMember,
     onBeforeLeave: async (fromRoute) => {
@@ -110,14 +147,6 @@ async function bootstrap() {
       } else if (route === 'access') {
         await accessView.activate();
       }
-    },
-  });
-
-  const loginView = createLoginView({
-    session,
-    onLoginSuccess: (member, csrf) => {
-      session.activate(member, csrf);
-      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
     },
   });
 
@@ -204,6 +233,11 @@ async function bootstrap() {
       event.returnValue = '';
     }
   });
+
+  // Mobile one-tap handoff login (initial page load)
+  if (await consumeHandoffIfPresent()) {
+    return;
+  }
 
   // Initial session check
   const restored = await session.restore();

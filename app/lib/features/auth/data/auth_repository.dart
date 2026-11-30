@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../../core/network/network.dart';
+import 'models/admin_handoff.dart';
 import 'models/admin_login.dart';
 import 'models/unit_member.dart';
 
@@ -46,6 +47,31 @@ class AuthRepository {
         body: body,
         fallback: '网页登录确认失败',
       );
+    }
+  }
+
+  Future<AdminHandoffTicket> createAdminHandoffTicket() async {
+    final response = await _transport.client
+        .post(
+          _transport.uri('/api/admin-app/handoff-ticket'),
+          headers: _transport.headers,
+        )
+        .timeout(const Duration(seconds: 15));
+    final body = _transport.decodeJson(response, fallback: '获取管理后台登录票据失败');
+    if (response.statusCode != 200) {
+      throw _transport.apiException(
+        response,
+        body: body,
+        fallback: '获取管理后台登录票据失败',
+      );
+    }
+    if (body is! Map) {
+      throw _transport.responseShapeException(response, '后台登录票据响应格式异常');
+    }
+    try {
+      return AdminHandoffTicket.fromJson(Map<String, dynamic>.from(body));
+    } on FormatException catch (e) {
+      throw _transport.responseShapeException(response, e.message);
     }
   }
 

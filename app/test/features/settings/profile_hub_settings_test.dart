@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -381,6 +383,7 @@ void main() {
       expect(find.text('游客'), findsOneWidget);
       expect(find.text('加入单位'), findsOneWidget);
       expect(find.byKey(const Key('admin-scan')), findsNothing);
+      expect(find.byKey(const Key('admin-mobile-open')), findsNothing);
       expect(find.byKey(const Key('video-resource-settings')), findsNothing);
       expect(find.byIcon(Icons.arrow_forward_outlined), findsNothing);
 
@@ -417,6 +420,7 @@ void main() {
       expect(find.text('管理员'), findsOneWidget);
       expect(find.text('示例县消防救援大队'), findsOneWidget);
       expect(find.text('1 条离线记录待核对'), findsOneWidget);
+      expect(find.byKey(const Key('admin-mobile-open')), findsOneWidget);
       expect(find.byKey(const Key('admin-scan')), findsOneWidget);
       expect(find.byKey(const Key('video-resource-settings')), findsOneWidget);
       expect(find.text('入队审批'), findsOneWidget);
@@ -549,6 +553,81 @@ void main() {
       expect(downloadCalls, 1);
       expect(store.asrCloudEnabled, isFalse);
       expect(store.modelInstalled, isTrue);
+    });
+
+    testWidgets('打开管理后台按钮权限门禁、防连点加载态与 360dp @ 130% 双主题零溢出', (tester) async {
+      // 1) 普通成员不可见
+      final memberStore = SettingsStore(
+        identity: const SettingsIdentitySnapshot(
+          authenticated: true,
+          realName: '李四',
+          unitName: '示例县消防救援大队',
+          userRole: 'member',
+          canScanAdmin: false,
+          hasApi: true,
+        ),
+      );
+      addTearDown(memberStore.dispose);
+      await _pumpProfileHub(tester, memberStore);
+      expect(find.byKey(const Key('admin-mobile-open')), findsNothing);
+      expect(find.byKey(const Key('admin-scan')), findsNothing);
+
+      // 2) 管理员可见，点击进入 loading 态并防止连点重复触发
+      final completer = Completer<void>();
+      var mobileOpenCalls = 0;
+      final adminStore = SettingsStore(
+        gateway: SettingsGateway(onRefreshAndCheckAdminScan: () async => true),
+        identity: const SettingsIdentitySnapshot(
+          authenticated: true,
+          realName: '张三',
+          unitName: '示例县消防救援大队',
+          userRole: 'admin',
+          canScanAdmin: true,
+          hasApi: true,
+        ),
+      );
+      addTearDown(adminStore.dispose);
+      await _pumpProfileHub(
+        tester,
+        adminStore,
+        routes: ProfileHubRoutes(
+          onOpenMobileAdmin: (_) {
+            mobileOpenCalls++;
+            return completer.future;
+          },
+        ),
+      );
+      expect(find.byKey(const Key('admin-mobile-open')), findsOneWidget);
+      expect(find.text('打开管理后台'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('admin-mobile-open')));
+      await tester.pump();
+      expect(find.text('正在打开…'), findsOneWidget);
+
+      // loading 态下连点不重复触发
+      await tester.tap(find.byKey(const Key('admin-mobile-open')));
+      await tester.pump();
+      expect(mobileOpenCalls, 1);
+
+      completer.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('打开管理后台'), findsOneWidget);
+
+      // 3) 360dp @ 130% 昼白与暗曜双主题零溢出
+      tester.view.physicalSize = const Size(360 * 2, 800 * 2);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.reset);
+      for (final brightness in Brightness.values) {
+        await _pumpProfileHub(
+          tester,
+          adminStore,
+          brightness: brightness,
+          textScale: 1.3,
+        );
+        expect(find.byKey(const Key('admin-mobile-open')), findsOneWidget);
+        expect(find.byKey(const Key('admin-scan')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 

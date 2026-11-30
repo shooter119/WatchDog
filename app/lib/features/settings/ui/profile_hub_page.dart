@@ -36,29 +36,18 @@ class ProfileHubPage extends StatefulWidget {
 }
 
 class _ProfileHubPageState extends State<ProfileHubPage> {
-  final TextEditingController _server = TextEditingController();
-  final TextEditingController _full = TextEditingController();
-  final TextEditingController _consumption = TextEditingController();
-  final TextEditingController _warn = TextEditingController();
-  final TextEditingController _alarm = TextEditingController();
-  final FocusNode _serverFocus = FocusNode();
-  final FocusNode _fullFocus = FocusNode();
-  final FocusNode _consumptionFocus = FocusNode();
-  final FocusNode _warnFocus = FocusNode();
-  final FocusNode _alarmFocus = FocusNode();
-  final ScrollController _scrollController = ScrollController();
-  final GlobalKey _serverSectionKey = GlobalKey();
+  final _server = TextEditingController(), _full = TextEditingController();
+  final _consumption = TextEditingController(), _warn = TextEditingController(), _alarm = TextEditingController();
+  final _serverFocus = FocusNode(), _fullFocus = FocusNode();
+  final _consumptionFocus = FocusNode(), _warnFocus = FocusNode(), _alarmFocus = FocusNode();
+  final _scrollController = ScrollController();
+  final _serverSectionKey = GlobalKey();
 
-  bool _calcExpanded = false, _voiceExpanded = false;
-  bool _alertExpanded = false, _serverExpanded = false;
-  bool _syncedLoadedInputs = false;
+  bool _calcExpanded = false, _voiceExpanded = false, _alertExpanded = false;
+  bool _serverExpanded = false, _syncedLoadedInputs = false, _openingMobileAdmin = false;
 
   List<FocusNode> get _focusNodes => <FocusNode>[
-    _serverFocus,
-    _fullFocus,
-    _consumptionFocus,
-    _warnFocus,
-    _alarmFocus,
+    _serverFocus, _fullFocus, _consumptionFocus, _warnFocus, _alarmFocus,
   ];
 
   @override
@@ -170,6 +159,18 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
     }
   }
 
+  Future<void> _handleOpenMobileAdmin() async {
+    if (_openingMobileAdmin) return;
+    setState(() => _openingMobileAdmin = true);
+    try {
+      if (await widget.store.prepareAdminScan() && mounted) {
+        await widget.routes.onOpenMobileAdmin?.call(context);
+      }
+    } finally {
+      if (mounted) setState(() => _openingMobileAdmin = false);
+    }
+  }
+
   Future<void> _handleToggleAsrCloud(bool value) async {
     if (!value) {
       final installed = await widget.store.ensureModelInstalledStatus();
@@ -237,6 +238,8 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
             onLeave: _handleLeaveUnit,
             onJoin: () => unawaited(store.leaveUnit()),
             onScan: _handleAdminScan,
+            onOpenMobileAdmin: _handleOpenMobileAdmin,
+            openingMobileAdmin: _openingMobileAdmin,
           ),
           const SizedBox(height: DsSpacing.xl),
           const SettingsSectionTitle(text: '现场与采集'),

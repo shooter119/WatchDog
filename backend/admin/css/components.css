@@ -743,4 +743,33 @@
   .toast-dismiss:hover {
     opacity: 1;
   }
+
+  /* P0 Mobile Touch Targets & Focus Zoom Prevention */
+  @media (max-width: 640px) {
+    .btn {
+      min-height: 44px;
+    }
+
+    .btn-sm,
+    .btn-xs {
+      min-height: 40px;
+      padding: 6px 12px;
+    }
+
+    .field-control,
+    .select-control,
+    .textarea-control,
+    .select-sm {
+      min-height: 44px;
+      font-size: 16px;
+    }
+
+    .tag-input-field {
+      font-size: 16px;
+    }
+
+    .modal-overlay {
+      padding: 8px;
+    }
+  }
 }

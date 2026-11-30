@@ -381,7 +381,11 @@ app.use(async (req, res, next) => {
   }
 });
 
-if (adminAuth) app.use('/api/admin-app', require('./admin-router').createAdminAppRouter(adminAuth));
+if (adminAuth) {
+  app.use('/api/admin-app', require('./admin-router').createAdminAppRouter(adminAuth, {
+    origin: process.env.WATCHDOG_ADMIN_ORIGIN || 'https://fireman119.xyz',
+  }));
+}
 if (videoResources) app.use('/api/video-resources', require('./video-resources').createVideoResourceRouter(videoResources));
 if (keySites) app.use('/api/key-sites', require('./key-site-routes').createKeySiteAppRouter(keySites, keySiteFiles));
 if (keySites) app.use('/api/incidents', require('./incident-key-sites').createIncidentKeySiteRouter(
