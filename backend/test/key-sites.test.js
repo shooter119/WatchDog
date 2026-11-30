@@ -471,3 +471,74 @@ test('360度全景支持单重点单位上传多张2:1全景图、压制转换�
   assert.equal((await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/panorama.jpg`, { session: null })).status, 401);
   assert.equal((await request(`/api/key-sites/${site.id}/versions/1/attachments/${att1.id}/pages/1.jpg`, { session: null })).status, 401);
 });
+
+test('GET /api/key-sites 与 recent 返回已发布关联的 panoramaCount，忽略未关联草稿与未就绪全景', async () => {
+  const noPanoSite = await create('无全景合成单位');
+  const noPanoContent = shape.emptyContent();
+  noPanoContent.cards.push({ title: '作战概况', body: '无全景图' });
+  await save(noPanoSite, noPanoContent);
+  await publish(noPanoSite);
+
+  const panoSite = await create('全景计数合成单位');
+  const panoBuf = await sharp({ create: { width: 1200, height: 600, channels: 3, background: '#1e293b' } }).jpeg().toBuffer();
+  const uploadPano = async (name) => {
+    const form = new FormData();
+    form.append('file', new Blob([panoBuf], { type: 'image/jpeg' }), name);
+    const res = await request(`/api/admin/key-sites/${panoSite.id}/attachments/maps?panorama=1`, { session: manager, method: 'POST', form });
+    assert.equal(res.status, 201);
+    return res.json();
+  };
+
+  const attLinked1 = await uploadPano('linked-1.jpg');
+  const attLinked2 = await uploadPano('linked-2.jpg');
+  const attUnlinkedReady = await uploadPano('unlinked-ready.jpg');
+  const attUnready = await uploadPano('unready-queued.jpg');
+  await finishAttachment(attLinked1.id);
+  await finishAttachment(attLinked2.id);
+  await finishAttachment(attUnlinkedReady.id);
+  // attUnready 刻意保持 queued 未处理，不调用 finishAttachment
+
+  const content = shape.emptyContent();
+  content.maps.push({
+    title: '主厂区全景',
+    sources: [
+      { attachmentId: attLinked1.id, page: 1, paragraph: '北门' },
+      { attachmentId: attLinked2.id, page: 1, paragraph: '南门' },
+    ],
+  });
+  await save(panoSite, content);
+  await publish(panoSite);
+
+  const listRes = await request('/api/key-sites?q=合成单位&limit=50', { session: null, member: 'reader' });
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  const foundNoPano = listData.sites.find((s) => s.id === noPanoSite.id);
+  const foundPano = listData.sites.find((s) => s.id === panoSite.id);
+  assert.equal(foundNoPano?.panoramaCount, 0);
+  assert.equal(foundPano?.panoramaCount, 2, '仅计入已发布版本 attachment_ids 中的已就绪全景，未关联与未就绪不计入');
+
+  // recent 接口也保持一致
+  const recentRes = await request(`/api/key-sites/recent?ids=${encodeURIComponent(`${panoSite.id},${noPanoSite.id}`)}`, { session: null, member: 'reader' });
+  assert.equal(recentRes.status, 200);
+  const recentData = await recentRes.json();
+  assert.equal(recentData.sites[0].id, panoSite.id);
+  assert.equal(recentData.sites[0].panoramaCount, 2);
+  assert.equal(recentData.sites[1].id, noPanoSite.id);
+  assert.equal(recentData.sites[1].panoramaCount, 0);
+
+  // 未关联全景即使在未发布草稿中被引用也不影响已发布版本计数；重新发布为 1 张后计数降为 1
+  const v2Content = shape.emptyContent();
+  v2Content.maps.push({
+    title: '单机位全景',
+    sources: [{ attachmentId: attLinked1.id, page: 1, paragraph: '北门' }],
+  });
+  await save(panoSite, v2Content);
+  // 草稿已改但未发布，App 仍看到 2
+  const beforeRepublish = await (await request(`/api/key-sites?q=${encodeURIComponent('全景计数合成单位')}`, { session: null, member: 'reader' })).json();
+  assert.equal(beforeRepublish.sites[0].panoramaCount, 2);
+  await publish(panoSite);
+  const afterRepublish = await (await request(`/api/key-sites?q=${encodeURIComponent('全景计数合成单位')}`, { session: null, member: 'reader' })).json();
+  assert.equal(afterRepublish.sites[0].panoramaCount, 1);
+  // 清理未完成的 queued 附件状态，避免影响后续测试
+  await finishAttachment(attUnready.id);
+});

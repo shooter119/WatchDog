@@ -777,5 +777,133 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     });
+
+    test('KeySiteSummary.fromJson 安全解析 panoramaCount 含缺省与非法值', () {
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's0',
+          'name': '无字段单位',
+        }).panoramaCount,
+        0,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-null',
+          'name': '空值单位',
+          'panoramaCount': null,
+        }).panoramaCount,
+        0,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-neg',
+          'name': '负数单位',
+          'panoramaCount': -3,
+        }).panoramaCount,
+        0,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-bad',
+          'name': '非法字符串单位',
+          'panoramaCount': 'not-a-number',
+        }).panoramaCount,
+        0,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-num',
+          'name': '多机位单位',
+          'panoramaCount': 3,
+        }).panoramaCount,
+        3,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-str',
+          'name': '字符串数字单位',
+          'panoramaCount': '2',
+        }).panoramaCount,
+        2,
+      );
+      expect(
+        KeySiteSummary.fromJson(const <String, dynamic>{
+          'id': 's-snake',
+          'name': '下划线兼容单位',
+          'panorama_count': 4,
+        }).panoramaCount,
+        4,
+      );
+    });
+
+    testWidgets('列表页 360° 全景徽标按 panoramaCount 显隐，360dp @ 130% 双主题零溢出', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final harness = _FakeKeySiteHarness();
+      addTearDown(harness.dispose);
+      harness.sitesList = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'site-0',
+          'name': '无全景重点单位',
+          'address': '示例路 1 号',
+          'district': '东区',
+          'site_type': '化工企业',
+          'published_version': 1,
+          'panoramaCount': 0,
+        },
+        <String, dynamic>{
+          'id': 'site-1',
+          'name': '单机位全景重点单位超长名称验证截断不溢出',
+          'address': '示例高新区应急产业大道 108 号综合厂区',
+          'district': '东区',
+          'site_type': '化工企业',
+          'published_version': 2,
+          'panoramaCount': 1,
+        },
+        <String, dynamic>{
+          'id': 'site-3',
+          'name': '多机位全景重点单位',
+          'address': '示例路 88 号',
+          'district': '东区',
+          'site_type': '化工企业',
+          'published_version': 3,
+          'panoramaCount': 3,
+        },
+      ];
+
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(
+          _wrapDs(
+            KeySitesPage(gateway: harness.gateway),
+            brightness: brightness,
+            textScale: 1.3,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('key-site-pano-badge-site-0')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('key-site-pano-badge-site-1')),
+          findsOneWidget,
+        );
+        expect(find.text('360° 全景'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('key-site-pano-badge-site-3')),
+          findsOneWidget,
+        );
+        expect(find.text('360° · 3'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
   });
 }

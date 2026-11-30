@@ -87,10 +87,27 @@ function createKeySites(store, auth, now = Date.now) {
     }
     for (const key of ['district', 'site_type']) if (filters[key]) terms.push(`${field(key)}=${add(shape.text(filters[key], 120))}`);
     const where = terms.length ? ` WHERE ${terms.join(' AND ')}` : '';
-    const rows = await query(`SELECT ${admin ? 's.*' : 's.id,v.profile,s.published_version,v.published_at'}
+    const panoramaCountSql = `COALESCE((
+      SELECT count(*)::int
+      FROM key_site_attachments a
+      WHERE a.site_id = s.id
+        AND a.status = 'ready'
+        AND a.metadata ? 'panorama'
+        AND a.metadata->'panorama' IS NOT NULL
+        AND a.metadata->'panorama' <> 'false'::jsonb
+        AND a.metadata->'panorama' <> 'null'::jsonb
+        AND v.attachment_ids ? a.id
+    ), 0) AS panorama_count`;
+    const rows = await query(`SELECT ${admin ? 's.*' : `s.id,v.profile,s.published_version,v.published_at,${panoramaCountSql}`}
       FROM key_sites s LEFT JOIN key_site_versions v ON v.site_id=s.id AND v.version=s.published_version
       ${where} ORDER BY ${field('name')},s.id LIMIT ${add(limit + 1)} OFFSET ${add(offset)}`, args);
-    return { sites: rows.slice(0, limit).map(row => admin ? row : { id: row.id, ...row.profile, published_version: row.published_version, published_at: row.published_at }),
+    return { sites: rows.slice(0, limit).map(row => admin ? row : {
+      id: row.id,
+      ...row.profile,
+      published_version: row.published_version,
+      published_at: row.published_at,
+      panoramaCount: Number(row.panorama_count || 0),
+    }),
       hasMore: rows.length > limit, offset, limit };
   }
   async function draft(memberId, id) {
@@ -190,9 +207,27 @@ function createKeySites(store, auth, now = Date.now) {
   async function recent(memberId, ids) {
     await reader(memberId);
     if (!Array.isArray(ids) || ids.length > 20 || ids.some(id => typeof id !== 'string' || id.length > 128)) fail('最近查看标识无效', 'KEY_SITE_INVALID', 400);
-    const rows = await query(`SELECT s.id,v.profile,s.published_version,v.published_at FROM key_sites s JOIN key_site_versions v ON v.site_id=s.id AND v.version=s.published_version
+    const rows = await query(`SELECT s.id,v.profile,s.published_version,v.published_at,
+      COALESCE((
+        SELECT count(*)::int
+        FROM key_site_attachments a
+        WHERE a.site_id = s.id
+          AND a.status = 'ready'
+          AND a.metadata ? 'panorama'
+          AND a.metadata->'panorama' IS NOT NULL
+          AND a.metadata->'panorama' <> 'false'::jsonb
+          AND a.metadata->'panorama' <> 'null'::jsonb
+          AND v.attachment_ids ? a.id
+      ), 0) AS panorama_count
+      FROM key_sites s JOIN key_site_versions v ON v.site_id=s.id AND v.version=s.published_version
       WHERE s.id=ANY($1::text[]) AND s.active=true`, [ids]);
-    return ids.map(id => rows.find(row => row.id === id)).filter(Boolean).map(row => ({ id: row.id, ...row.profile, published_version: row.published_version, published_at: row.published_at }));
+    return ids.map(id => rows.find(row => row.id === id)).filter(Boolean).map(row => ({
+      id: row.id,
+      ...row.profile,
+      published_version: row.published_version,
+      published_at: row.published_at,
+      panoramaCount: Number(row.panorama_count || 0),
+    }));
   }
   async function duplicates(memberId, input) {
     const member = await auth.requireIdentity(memberId);

@@ -642,3 +642,53 @@ test('手机一键登录前端与 P0 移动端兜底适配：#handoff 解析、U
   assert.match(viewsCss, /minmax\(min\(100%,\s*280px\),\s*1fr\)/i);
   assert.match(viewsCss, /@media\s*\(hover:\s*none\)/i);
 });
+
+test('后台 360° 全景防呆检测、一键关联构造与窄屏弹窗适配', async () => {
+  const sitesModel = await import(pathToFileURL(path.join(adminDir, 'js', 'views', 'sites', 'model.js')).href);
+
+  const attachments = [
+    { id: 'p-linked', module: 'maps', status: 'ready', filename: '东门航拍.jpg', metadata: { panorama: { type: 'equirectangular' } } },
+    { id: 'p-unlinked', module: 'maps', status: 'ready', filename: '罐区高空.PNG', metadata: { panorama: { type: 'equirectangular' } } },
+    { id: 'p-queued', module: 'maps', status: 'queued', filename: '处理中.jpg', metadata: { panorama: true } },
+    { id: 'p-failed', module: 'maps', status: 'failed', filename: '失败.jpg', metadata: { panorama: true } },
+    { id: 'flat-map', module: 'maps', status: 'ready', filename: '总平面图.pdf', metadata: { pages: 2, map: true } },
+    { id: 'plan-doc', module: 'plans', status: 'ready', filename: '预案.pdf', metadata: { panorama: true } },
+  ];
+  const mapsEntries = [
+    { title: '东门全景', sources: [{ attachmentId: 'p-linked', page: 1, paragraph: '东门' }] },
+  ];
+
+  const linkedIds = sitesModel.extractLinkedMapAttachmentIds(mapsEntries);
+  assert.deepEqual([...linkedIds], ['p-linked']);
+
+  const unlinked = sitesModel.findUnlinkedReadyPanoramas(attachments, mapsEntries);
+  assert.deepEqual(unlinked.map((f) => f.id), ['p-unlinked']);
+
+  // 文件名标题推导：去扩展名 + 空值兜底
+  assert.equal(sitesModel.derivePanoramaEntryTitle('罐区高空.PNG'), '罐区高空');
+  assert.equal(sitesModel.derivePanoramaEntryTitle('  north-scene.jpeg  '), 'north-scene');
+  assert.equal(sitesModel.derivePanoramaEntryTitle(''), '360° 全景');
+  assert.equal(sitesModel.derivePanoramaEntryTitle(null), '360° 全景');
+
+  // 一键添加后序列化应自动消除未关联告警
+  const quickRec = sitesModel.createPanoramaRecordFromAttachment(unlinked[0]);
+  assert.equal(quickRec.title, '罐区高空');
+  assert.deepEqual(quickRec.selectedPanos, [{ attachmentId: 'p-unlinked', paragraph: '罐区高空' }]);
+  const nextMaps = [...mapsEntries, ...sitesModel.serializeModuleEntries('maps', [quickRec])];
+  assert.equal(sitesModel.findUnlinkedReadyPanoramas(attachments, nextMaps).length, 0);
+
+  // 校验界面防呆提示文案、一键关联入口与窄屏样式规则
+  const attachmentsJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'attachments.js'), 'utf8');
+  assert.match(attachmentsJs, /未关联条目（App 不可见）/);
+  assert.match(attachmentsJs, /一键添加为全景条目/);
+  assert.match(attachmentsJs, /已关联条目/);
+
+  const editorJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'editor.js'), 'utf8');
+  assert.match(editorJs, /findUnlinkedReadyPanoramas\(/);
+  assert.match(editorJs, /直接发布将不会在 App 端显示/);
+  assert.match(editorJs, /仍要发布/);
+  assert.match(editorJs, /取消并去关联/);
+
+  const componentsCss = fs.readFileSync(path.join(adminDir, 'css', 'components.css'), 'utf8');
+  assert.match(componentsCss, /\.modal-footer\s*\{[^}]*flex-wrap:\s*wrap/i);
+});
