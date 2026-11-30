@@ -29,15 +29,23 @@ function updateIdentityUI(member) {
   const welcomeEl = $('welcome');
   const identityEl = $('identity');
   const avatarEl = $('user-avatar');
+  const mobileWelcomeEl = $('mobile-welcome');
+  const mobileIdentityEl = $('mobile-identity');
+  const mobileAvatarEl = $('mobile-user-avatar');
   const permBtn = $('show-permissions');
 
   const name = member?.real_name || member?.name || '管理员';
   const roleLabel = ADMIN_ROLE_TEXT[member?.admin_role] || '后台管理员';
   const unitLabel = member?.unit_name ? `${member.unit_name} · ` : '';
+  const fullIdentity = `${unitLabel}${roleLabel}`;
+  const initialChar = name.trim().slice(0, 1) || '管';
 
   if (welcomeEl) welcomeEl.textContent = name;
-  if (identityEl) identityEl.textContent = `${unitLabel}${roleLabel}`;
-  if (avatarEl) avatarEl.textContent = name.trim().slice(0, 1) || '管';
+  if (identityEl) identityEl.textContent = fullIdentity;
+  if (avatarEl) avatarEl.textContent = initialChar;
+  if (mobileWelcomeEl) mobileWelcomeEl.textContent = name;
+  if (mobileIdentityEl) mobileIdentityEl.textContent = fullIdentity;
+  if (mobileAvatarEl) mobileAvatarEl.textContent = initialChar;
   if (permBtn) permBtn.hidden = member?.admin_role !== 'platform_admin';
 }
 
@@ -77,6 +85,43 @@ async function bootstrap() {
   const session = createSessionManager();
   const dirtyIndicator = $('dirty-indicator');
   const workspaceEl = $('workspace');
+  const navToggleBtn = $('nav-toggle');
+  const navCloseBtn = $('nav-close');
+  const navBackdrop = $('nav-backdrop');
+  const topbarUserTrigger = $('topbar-user-trigger');
+
+  function setMobileNavOpen(open) {
+    const isMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
+    const next = Boolean(open) && isMobile;
+    if (workspaceEl) workspaceEl.classList.toggle('nav-open', next);
+    if (navBackdrop) navBackdrop.hidden = !next;
+    if (navToggleBtn) navToggleBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('nav-drawer-open', next);
+    }
+  }
+
+  navToggleBtn?.addEventListener('click', () => {
+    const isOpen = workspaceEl?.classList.contains('nav-open');
+    setMobileNavOpen(!isOpen);
+  });
+  topbarUserTrigger?.addEventListener('click', () => {
+    if (window.innerWidth <= 768) {
+      setMobileNavOpen(true);
+    }
+  });
+  navCloseBtn?.addEventListener('click', () => setMobileNavOpen(false));
+  navBackdrop?.addEventListener('click', () => setMobileNavOpen(false));
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && workspaceEl?.classList.contains('nav-open')) {
+      setMobileNavOpen(false);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 768 && workspaceEl?.classList.contains('nav-open')) {
+      setMobileNavOpen(false);
+    }
+  });
 
   const sitesView = createSitesView({
     getMember: session.getMember,
@@ -133,6 +178,7 @@ async function bootstrap() {
       return true;
     },
     onRouteChange: async (route) => {
+      setMobileNavOpen(false);
       closeDrawer();
       closeAllModals();
       updateActiveNavAndPanels(route);
@@ -171,6 +217,7 @@ async function bootstrap() {
   });
 
   session.on('ended', ({ reason, hadSession }) => {
+    setMobileNavOpen(false);
     closeDrawer();
     closeAllModals();
     sitesView.reset();
@@ -187,6 +234,7 @@ async function bootstrap() {
   // Sidebar navigation bindings
   for (const [route, cfg] of Object.entries(ROUTE_META)) {
     $(cfg.navId)?.addEventListener('click', () => {
+      setMobileNavOpen(false);
       router.navigate(route);
     });
   }
@@ -196,20 +244,20 @@ async function bootstrap() {
     session.retryHeartbeat();
   });
 
-  // Logout controls
-  const logoutBtn = $('logout');
-  logoutBtn?.addEventListener('click', async () => {
+  // Logout controls (topbar desktop + mobile drawer)
+  const handleLogoutSingle = async (btn) => {
+    setMobileNavOpen(false);
     if (!(await sitesView.canLeave())) return;
-    logoutBtn.disabled = true;
+    if (btn) btn.disabled = true;
     try {
       await session.logout(false);
     } finally {
-      logoutBtn.disabled = false;
+      if (btn) btn.disabled = false;
     }
-  });
+  };
 
-  const logoutAllBtn = $('logout-all');
-  logoutAllBtn?.addEventListener('click', async () => {
+  const handleLogoutAll = async (btn) => {
+    setMobileNavOpen(false);
     if (!(await sitesView.canLeave())) return;
     const ok = await confirmDialog({
       title: '退出全部设备会话',
@@ -218,13 +266,23 @@ async function bootstrap() {
       danger: true,
     });
     if (!ok) return;
-    logoutAllBtn.disabled = true;
+    if (btn) btn.disabled = true;
     try {
       await session.logout(true);
     } finally {
-      logoutAllBtn.disabled = false;
+      if (btn) btn.disabled = false;
     }
-  });
+  };
+
+  const logoutBtn = $('logout');
+  logoutBtn?.addEventListener('click', () => handleLogoutSingle(logoutBtn));
+  const mobileLogoutBtn = $('mobile-logout');
+  mobileLogoutBtn?.addEventListener('click', () => handleLogoutSingle(mobileLogoutBtn));
+
+  const logoutAllBtn = $('logout-all');
+  logoutAllBtn?.addEventListener('click', () => handleLogoutAll(logoutAllBtn));
+  const mobileLogoutAllBtn = $('mobile-logout-all');
+  mobileLogoutAllBtn?.addEventListener('click', () => handleLogoutAll(mobileLogoutAllBtn));
 
   // Guard against accidental tab close / refresh with unsaved key-site edits
   window.addEventListener('beforeunload', (event) => {

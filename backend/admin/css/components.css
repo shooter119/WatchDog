@@ -744,7 +744,114 @@
     opacity: 1;
   }
 
+  /* Mobile Data Card List (hidden on desktop, replaces wide tables on <= 768px) */
+  .mobile-card-list {
+    display: none;
+  }
+
+  .mobile-data-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mobile-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .mobile-card-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .mobile-card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+
+  .mobile-card-subtitle {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    word-break: break-word;
+  }
+
+  .mobile-card-badges {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .mobile-card-code {
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .mobile-card-summary {
+    font-size: 13px;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .mobile-card-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .mobile-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+
+  .mobile-card-actions .btn {
+    flex: 1 1 0;
+  }
+
   /* P0 Mobile Touch Targets & Focus Zoom Prevention */
+  @media (max-width: 768px) {
+    .data-table-container:has(> .mobile-card-list) {
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      overflow: visible;
+    }
+
+    .data-table-container:has(> .mobile-card-list) > .data-table {
+      display: none;
+    }
+
+    .mobile-card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+  }
+
   @media (max-width: 640px) {
     .btn {
       min-height: 44px;
@@ -764,12 +871,71 @@
       font-size: 16px;
     }
 
+    .tag-input-box {
+      min-height: 44px;
+    }
+
     .tag-input-field {
       font-size: 16px;
+      min-height: 36px;
+    }
+
+    .modal-close,
+    .drawer-close {
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
     }
 
     .modal-overlay {
       padding: 8px;
+    }
+
+    .modal-window {
+      max-height: 94dvh;
+    }
+
+    .modal-header,
+    .drawer-header {
+      padding: 12px 14px;
+    }
+
+    .modal-body,
+    .drawer-body {
+      padding: 14px;
+      gap: 14px;
+    }
+
+    .modal-footer,
+    .drawer-footer {
+      padding: 12px 14px;
+      gap: 8px;
+    }
+
+    .modal-footer .btn,
+    .drawer-footer .btn {
+      flex: 1 1 0;
+    }
+
+    .drawer-panel {
+      width: 100vw;
+      border-left: none;
+    }
+
+    .panel-section,
+    .card {
+      padding: 14px;
+    }
+
+    .file-dropzone {
+      padding: 18px 14px;
+    }
+
+    .toast-stack {
+      left: 12px;
+      right: 12px;
+      bottom: 14px;
+      max-width: none;
     }
   }
 }

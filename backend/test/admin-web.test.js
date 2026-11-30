@@ -642,3 +642,48 @@ test('手机一键登录前端与 P0 移动端兜底适配：#handoff 解析、U
   assert.match(viewsCss, /minmax\(min\(100%,\s*280px\),\s*1fr\)/i);
   assert.match(viewsCss, /@media\s*\(hover:\s*none\)/i);
 });
+
+test('移动端深度优化回归：汉堡导航抽屉、宽表移动卡片视图、触屏上传文案与窄屏防挤压样式', async () => {
+  const indexHtml = fs.readFileSync(path.join(adminDir, 'index.html'), 'utf8');
+  assert.match(indexHtml, /id="nav-toggle"/);
+  assert.match(indexHtml, /id="nav-close"/);
+  assert.match(indexHtml, /id="nav-backdrop"/);
+  assert.match(indexHtml, /id="mobile-welcome"/);
+  assert.match(indexHtml, /id="mobile-logout"/);
+
+  const mainJs = fs.readFileSync(path.join(adminDir, 'js', 'main.js'), 'utf8');
+  assert.match(mainJs, /setMobileNavOpen/);
+  assert.match(mainJs, /nav-open/);
+
+  const layoutCss = fs.readFileSync(path.join(adminDir, 'css', 'layout.css'), 'utf8');
+  assert.match(layoutCss, /@media\s*\(max-width:\s*768px\)/i);
+  assert.match(layoutCss, /\.workspace-layout\.nav-open\s+\.sidebar/);
+
+  const componentsCss = fs.readFileSync(path.join(adminDir, 'css', 'components.css'), 'utf8');
+  assert.match(componentsCss, /\.mobile-card-list/);
+  assert.match(componentsCss, /\.data-table-container:has\(>\s*\.mobile-card-list\)\s*>\s*\.data-table/);
+
+  const viewsCss = fs.readFileSync(path.join(adminDir, 'css', 'views.css'), 'utf8');
+  assert.match(viewsCss, /\.toolbar-card\s*\{[^}]*flex-direction:\s*column/i);
+  assert.match(viewsCss, /\.water-stats-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/i);
+
+  const hazmatsJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'hazmats', 'index.js'), 'utf8');
+  assert.match(hazmatsJs, /mobile-card-list hazmat-card-list/);
+
+  const waterJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'water-sources', 'index.js'), 'utf8');
+  assert.match(waterJs, /mobile-card-list water-card-list/);
+
+  const dropzoneMod = await import(pathToFileURL(path.join(adminDir, 'js', 'ui', 'dropzone.js')).href);
+  assert.equal(
+    dropzoneMod.resolveDropzoneTitle('上传 360° 全景图（支持多选与拖拽）', '点击选择手机全景照片（支持多选）', false),
+    '上传 360° 全景图（支持多选与拖拽）',
+  );
+  assert.equal(
+    dropzoneMod.resolveDropzoneTitle('上传 360° 全景图（支持多选与拖拽）', '点击选择手机全景照片（支持多选）', true),
+    '点击选择手机全景照片（支持多选）',
+  );
+  assert.doesNotMatch(
+    dropzoneMod.resolveDropzoneTitle('点击选择文件，或将文件拖拽到此处', '', true),
+    /拖拽/,
+  );
+});

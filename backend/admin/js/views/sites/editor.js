@@ -745,6 +745,11 @@ export function renderSiteEditorView({
 
   root.replaceChildren(headerEl, layout);
 
+  const activeOutlineBtn = outlineEl.querySelector('.outline-btn.active');
+  if (activeOutlineBtn && typeof activeOutlineBtn.scrollIntoView === 'function' && window.innerWidth <= 1024) {
+    activeOutlineBtn.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+
   keydownHandler = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();

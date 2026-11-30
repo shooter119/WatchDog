@@ -455,7 +455,65 @@ export function createWaterSourcesView({ getMember }) {
       }),
     );
 
-    tableContainer.replaceChildren(el('table', { className: 'data-table' }, thead, tbody));
+    const mobileCards = el(
+      'div',
+      { className: 'mobile-card-list water-card-list', 'aria-label': '水源点位移动卡片列表' },
+      ...items.map((item) => {
+        const catMeta = CATEGORY_META[item.category] || { label: item.category || '未知', pillClass: 'pill-neutral' };
+        const statusMeta = STATUS_META[item.status] || { label: item.status || '未知', pillClass: 'pill-neutral' };
+        const methods = Array.isArray(item.intake_methods) ? item.intake_methods : [];
+        const actorName = isTrash
+          ? (item.deleted_by_name || item.deleted_by || '—')
+          : (item.updated_by_name || item.created_by_name || '—');
+        const actorTime = isTrash ? item.deleted_at : (item.updated_at || item.created_at);
+
+        const cardActions = isTrash
+          ? [createAsyncButton('恢复点位', 'btn btn-primary btn-xs', () => handleRestore(item))]
+          : [
+              el('button', {
+                type: 'button',
+                className: 'btn btn-secondary btn-xs',
+                onClick: () => openWaterSourceModal(item),
+              }, '编辑'),
+              createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item)),
+            ];
+
+        return el(
+          'article',
+          { className: 'mobile-data-card water-mobile-card' },
+          el(
+            'div',
+            { className: 'mobile-card-head' },
+            el('strong', { className: 'mobile-card-title' }, item.name || '—'),
+            el('span', { className: `pill ${statusMeta.pillClass}` }, statusMeta.label),
+          ),
+          el(
+            'div',
+            { className: 'mobile-card-badges' },
+            el('span', { className: `pill ${catMeta.pillClass}` }, catMeta.label),
+            isTrash ? el('span', { className: 'pill pill-neutral' }, '已删除') : null,
+            ...(item.category === 'natural' && methods.length
+              ? methods.map((m) => el('span', { className: 'water-intake-tag' }, INTAKE_LABEL_MAP[m] || m))
+              : []),
+          ),
+          item.note
+            ? el('p', { className: 'water-note-text mobile-card-summary' }, item.note)
+            : el('p', { className: 'mobile-card-summary muted' }, '无备注说明'),
+          el(
+            'div',
+            { className: 'mobile-card-meta' },
+            el('span', { className: 'mono' }, `坐标：${formatCoord(item.lat)}, ${formatCoord(item.lng)}`),
+            el('span', null, `${isTrash ? '删除' : '维护'}：${actorName} · ${formatDate(actorTime)}`),
+          ),
+          el('div', { className: 'mobile-card-actions' }, ...cardActions),
+        );
+      }),
+    );
+
+    tableContainer.replaceChildren(
+      el('table', { className: 'data-table' }, thead, tbody),
+      mobileCards,
+    );
   }
 
   function renderPagination() {

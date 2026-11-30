@@ -1,9 +1,27 @@
 import { el } from '../core/dom.js';
 
+function isTouchViewport() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(hover: none) and (pointer: coarse)').matches || window.matchMedia('(max-width: 640px)').matches;
+}
+
+export function resolveDropzoneTitle(title, mobileTitle, touch = isTouchViewport()) {
+  if (!touch) return title;
+  if (mobileTitle) return mobileTitle;
+  const text = String(title || '');
+  if (!text.includes('拖拽')) return text;
+  return text
+    .replace(/（支持多选与拖拽）/g, '（支持多选手机照片）')
+    .replace(/，?或(将文件|表格)?拖拽到?此(处|区域)?/g, '')
+    .replace(/与拖拽/g, '')
+    .trim() || '点击选择手机文件 / 照片';
+}
+
 export function createDropzone({
   accept = '',
   multiple = false,
   title = '点击选择文件，或将文件拖拽到此处',
+  mobileTitle = '',
   subtitle = '',
   onSelect = null,
 } = {}) {
@@ -17,6 +35,7 @@ export function createDropzone({
   });
 
   const selectedLabel = el('span', { className: 'file-dropzone-selected', hidden: true });
+  const displayTitle = resolveDropzoneTitle(title, mobileTitle);
 
   function updateFiles(fileList) {
     const files = Array.from(fileList || []);
@@ -50,7 +69,7 @@ export function createDropzone({
       },
     },
     fileInput,
-    el('span', { className: 'file-dropzone-title' }, title),
+    el('span', { className: 'file-dropzone-title' }, displayTitle),
     subtitle ? el('span', { className: 'file-dropzone-sub' }, subtitle) : null,
     selectedLabel,
   );

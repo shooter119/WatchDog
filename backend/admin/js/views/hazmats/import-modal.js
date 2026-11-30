@@ -18,6 +18,7 @@ export function openHazmatImportModal({ onImported }) {
     accept: '.xlsx,.xls,.csv',
     multiple: false,
     title: '点击选择 Excel / CSV 文件，或拖拽表格到此区域',
+    mobileTitle: '点击选择手机中的 Excel / CSV 文件',
     subtitle: '支持 .xlsx / .xls / .csv，单文件最大 10MB，单次最多 2000 条记录',
     onSelect: (files) => {
       selectedFile = files[0] || null;

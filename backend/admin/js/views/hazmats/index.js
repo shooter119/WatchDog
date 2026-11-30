@@ -296,7 +296,80 @@ export function createHazmatsView() {
       }),
     );
 
-    tableContainer.replaceChildren(el('table', { className: 'data-table hazmat-table' }, thead, tbody));
+    const mobileCards = el(
+      'div',
+      { className: 'mobile-card-list hazmat-card-list', 'aria-label': '危化品移动卡片列表' },
+      ...items.map((item) => {
+        const water = waterReactivityMeta(item.water_reactivity);
+        const aliases = Array.isArray(item.aliases) ? item.aliases : [];
+        const aliasNodes = [];
+        if (item.matched_alias) {
+          aliasNodes.push(el('span', { className: 'alias-hit-tag' }, `命中：${item.matched_alias}`));
+        }
+        aliases.filter((a) => a !== item.matched_alias).slice(0, 3).forEach((a) => {
+          aliasNodes.push(el('span', { className: 'alias-tag' }, a));
+        });
+        if (aliases.length > 3) {
+          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${aliases.length - 3}`));
+        }
+
+        const codeParts = [];
+        if (item.un_number) codeParts.push(`UN ${item.un_number}`);
+        if (item.cas_number) codeParts.push(`CAS ${item.cas_number}`);
+
+        const cardViewBtn = el('button', {
+          type: 'button',
+          className: 'btn btn-secondary btn-xs',
+          onClick: () => openDrawerFor(item),
+        }, '处置卡');
+        const cardEditBtn = el('button', {
+          type: 'button',
+          className: 'btn btn-subtle btn-xs',
+          onClick: () => openHazmatFormModal(item, { onSaved: () => loadList() }),
+        }, '编辑');
+        const cardDelBtn = createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item));
+
+        return el(
+          'article',
+          {
+            className: 'mobile-data-card hazmat-mobile-card',
+            onClick: (ev) => {
+              if (!shouldOpenDrawerFromRowClick(ev)) return;
+              openDrawerFor(item);
+            },
+          },
+          el(
+            'div',
+            { className: 'mobile-card-head' },
+            el(
+              'div',
+              { className: 'mobile-card-title-wrap' },
+              el('strong', { className: 'mobile-card-title' }, item.name_cn || '—'),
+              item.name_en ? el('span', { className: 'mobile-card-subtitle' }, item.name_en) : null,
+            ),
+            el('span', { className: `pill ${water.pillClass}` }, water.label),
+          ),
+          el(
+            'div',
+            { className: 'mobile-card-badges' },
+            item.danger_category
+              ? el('span', { className: `pill hazmat-category-pill ${signColorClass(item.danger_sign_color)}` }, item.danger_category)
+              : el('span', { className: 'pill pill-neutral' }, '未标注类别'),
+            codeParts.length ? el('span', { className: 'mobile-card-code mono' }, codeParts.join(' · ')) : null,
+          ),
+          aliasNodes.length ? el('div', { className: 'alias-badges' }, ...aliasNodes) : null,
+          item.danger_summary
+            ? el('p', { className: 'hazmat-risk-summary mobile-card-summary' }, String(item.danger_summary).trim())
+            : el('p', { className: 'mobile-card-summary muted' }, '暂未录入核心风险概述'),
+          el('div', { className: 'mobile-card-actions' }, cardViewBtn, cardEditBtn, cardDelBtn),
+        );
+      }),
+    );
+
+    tableContainer.replaceChildren(
+      el('table', { className: 'data-table hazmat-table' }, thead, tbody),
+      mobileCards,
+    );
   }
 
   function renderPagination() {

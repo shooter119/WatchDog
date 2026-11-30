@@ -99,7 +99,9 @@
 
 <!-- 已登录工作台视图 -->
 <div id="workspace" class="workspace-layout" hidden>
-  <aside class="sidebar" aria-label="主导航">
+  <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+
+  <aside id="app-sidebar" class="sidebar" aria-label="主导航">
     <div class="sidebar-header">
       <div class="brand-mark brand-mark-sm" aria-hidden="true">
         <svg viewBox="0 0 512 512" width="32" height="32">
@@ -112,6 +114,7 @@
         <strong>火场智控</strong>
         <span class="sidebar-tag">指挥资料中台</span>
       </div>
+      <button id="nav-close" type="button" class="nav-drawer-close" aria-label="关闭导航菜单">×</button>
     </div>
 
     <nav class="sidebar-nav" aria-label="系统功能导航">
@@ -161,6 +164,20 @@
     </nav>
 
     <div class="sidebar-footer">
+      <div class="sidebar-mobile-account">
+        <div class="user-chip">
+          <span class="user-avatar" id="mobile-user-avatar" aria-hidden="true">管</span>
+          <div class="user-meta sidebar-mobile-user-meta">
+            <span id="mobile-welcome" class="user-name"></span>
+            <span id="mobile-identity" class="user-role"></span>
+          </div>
+        </div>
+        <div class="sidebar-mobile-logout">
+          <button id="mobile-logout" type="button" class="btn btn-secondary btn-sm">退出会话</button>
+          <button id="mobile-logout-all" type="button" class="btn btn-subtle btn-sm text-muted">全部下线</button>
+        </div>
+      </div>
+
       <button id="toggle-theme" type="button" class="theme-toggle" data-theme-toggle title="切换昼白/暗曜主题">
         <span id="theme-icon" class="theme-icon-wrap" aria-hidden="true">
           <svg class="theme-icon-sun" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -183,18 +200,23 @@
   <div class="main-wrapper">
     <header class="topbar">
       <div class="topbar-left">
+        <button id="nav-toggle" type="button" class="nav-menu-btn" aria-label="打开导航菜单" aria-expanded="false" aria-controls="app-sidebar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
         <h1 id="page-title" class="topbar-title">重点单位资料</h1>
         <span id="dirty-indicator" class="pill pill-caution" hidden>有未保存更改</span>
       </div>
 
       <div class="topbar-right">
-        <div class="user-chip">
+        <button id="topbar-user-trigger" type="button" class="user-chip user-chip-trigger" aria-label="打开账户与导航菜单">
           <span class="user-avatar" id="user-avatar" aria-hidden="true">管</span>
           <div class="user-meta">
             <span id="welcome" class="user-name"></span>
             <span id="identity" class="user-role"></span>
           </div>
-        </div>
+        </button>
 
         <div class="topbar-actions">
           <button id="logout" type="button" class="btn btn-subtle btn-sm">退出会话</button>
