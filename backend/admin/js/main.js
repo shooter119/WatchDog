@@ -1,7 +1,7 @@
 import { $ } from './core/dom.js';
 import { apiRequest } from './core/api.js';
 import { createSessionManager } from './core/session.js';
-import { createRouter, extractHandoffTicket, parseRouteFromHash } from './core/router.js';
+import { createRouter, createHandoffConsumer, parseRouteFromHash } from './core/router.js';
 import { initTheme } from './core/theme.js';
 import { closeAllModals, confirmDialog } from './ui/modal.js';
 import { closeDrawer } from './ui/drawer.js';
@@ -88,6 +88,42 @@ async function bootstrap() {
   const waterSourcesView = createWaterSourcesView({ getMember: session.getMember });
   const accessView = createAccessView();
 
+  const loginView = createLoginView({
+    session,
+    onLoginSuccess: (member, csrf) => {
+      session.activate(member, csrf);
+      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
+    },
+  });
+
+  // Mobile one-tap handoff consumer (registered BEFORE router hashchange listener)
+  const consumeHandoffIfPresent = createHandoffConsumer({
+    exchangeTicket: async (ticket) => {
+      const { data } = await apiRequest('/login/handoff', {
+        method: 'POST',
+        body: { ticket },
+        suppressUnauthorized: true,
+      });
+      return data;
+    },
+    onSuccess: (member, csrf) => {
+      session.activate(member, csrf);
+      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
+    },
+    onFailure: (message) => {
+      if (session.getMember()) {
+        toast.error(message);
+      } else {
+        if (workspaceEl) workspaceEl.hidden = true;
+        loginView.show(message);
+      }
+    },
+  });
+
+  window.addEventListener('hashchange', () => {
+    void consumeHandoffIfPresent();
+  });
+
   const router = createRouter({
     getMember: session.getMember,
     onBeforeLeave: async (fromRoute) => {
@@ -111,14 +147,6 @@ async function bootstrap() {
       } else if (route === 'access') {
         await accessView.activate();
       }
-    },
-  });
-
-  const loginView = createLoginView({
-    session,
-    onLoginSuccess: (member, csrf) => {
-      session.activate(member, csrf);
-      toast.success(`欢迎回来，${member?.real_name || '管理员'}`);
     },
   });
 
@@ -206,34 +234,9 @@ async function bootstrap() {
     }
   });
 
-  // Mobile one-tap handoff login: capture #handoff=<ticket>, scrub URL immediately, then POST exchange
-  const handoffTicket = extractHandoffTicket(window.location.hash);
-  if (handoffTicket !== null) {
-    history.replaceState(null, '', '/admin/#/sites');
-    if (!handoffTicket) {
-      if (workspaceEl) workspaceEl.hidden = true;
-      loginView.show('手机一键登录链接无效，请切回火场智控 App → 我的 → 打开管理后台重新进入');
-      return;
-    }
-    try {
-      const { data } = await apiRequest('/login/handoff', {
-        method: 'POST',
-        body: { ticket: handoffTicket },
-        suppressUnauthorized: true,
-      });
-      if (data?.member) {
-        session.activate(data.member, data.csrf);
-        toast.success(`欢迎回来，${data.member.real_name || '管理员'}`);
-        return;
-      }
-      if (workspaceEl) workspaceEl.hidden = true;
-      loginView.show('手机一键登录失败，请切回火场智控 App → 我的 → 打开管理后台重试');
-      return;
-    } catch (err) {
-      if (workspaceEl) workspaceEl.hidden = true;
-      loginView.show(err?.message || '手机一键登录链接已失效，请切回火场智控 App → 我的 → 打开管理后台重试');
-      return;
-    }
+  // Mobile one-tap handoff login (initial page load)
+  if (await consumeHandoffIfPresent()) {
+    return;
   }
 
   // Initial session check

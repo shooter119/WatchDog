@@ -13,6 +13,40 @@ export function extractHandoffTicket(hash = window.location.hash) {
   return decoded.trim();
 }
 
+export function createHandoffConsumer({
+  getHash = () => window.location.hash,
+  replaceUrl = (url) => history.replaceState(null, '', url),
+  exchangeTicket,
+  onSuccess,
+  onFailure,
+}) {
+  let inFlight = false;
+  return async function consumeHandoffIfPresent() {
+    const ticket = extractHandoffTicket(getHash());
+    if (ticket === null) return false;
+    replaceUrl('/admin/#/sites');
+    if (inFlight) return true;
+    if (!ticket) {
+      onFailure?.('手机一键登录链接无效，请切回火场智控 App → 我的 → 打开管理后台重新进入');
+      return true;
+    }
+    inFlight = true;
+    try {
+      const data = await exchangeTicket(ticket);
+      if (data?.member) {
+        onSuccess?.(data.member, data.csrf);
+      } else {
+        onFailure?.('手机一键登录失败，请切回火场智控 App → 我的 → 打开管理后台重试');
+      }
+    } catch (err) {
+      onFailure?.(err?.message || '手机一键登录链接已失效，请切回火场智控 App → 我的 → 打开管理后台重试');
+    } finally {
+      inFlight = false;
+    }
+    return true;
+  };
+}
+
 export function parseRouteFromHash(hash = window.location.hash) {
   const cleaned = String(hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0].trim();
   return VALID_ROUTES.has(cleaned) ? cleaned : 'sites';
@@ -68,6 +102,7 @@ export function createRouter({ getMember, onBeforeLeave, onRouteChange }) {
   }
 
   window.addEventListener('hashchange', () => {
+    if (extractHandoffTicket(window.location.hash) !== null) return;
     if (!getMember()) return;
     const target = parseRouteFromHash();
     if (target !== current) {

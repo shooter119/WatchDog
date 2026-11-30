@@ -378,6 +378,7 @@ class ProfileHubAssembly {
       }
     } on ApiException catch (e) {
       if (e.code == 'ADMIN_FORBIDDEN') {
+        unawaited(controller.refreshAdminCapability());
         showMessage('当前账号无管理后台访问权限');
       } else if (e.code == 'ADMIN_RATE_LIMITED') {
         showMessage('操作过于频繁，请稍后再试');

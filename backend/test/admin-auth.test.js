@@ -253,6 +253,24 @@ test('手机一键登录票据：权限强校验、60秒过期、并发原子消
   await store.query("UPDATE unit_members SET status='disabled' WHERE id='manager'");
   await store.query("UPDATE unit_members SET status='active' WHERE id='manager'");
   await rejects(() => auth.consumeHandoffTicket(disabledTicket.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // logout(token, true) 全部下线同步作废未消费 handoff 票据，单会话退出不作废
+  const mgrSession = await login('manager');
+  const singleLogoutTicket = await auth.issueHandoffTicket('manager');
+  await auth.logout(mgrSession.token, false);
+  const redeemedAfterSingleLogout = await auth.consumeHandoffTicket(singleLogoutTicket.ticket);
+  assert.equal(redeemedAfterSingleLogout.member.id, 'manager');
+  const pendingBeforeLogoutAll = await auth.issueHandoffTicket('manager');
+  await auth.logout(redeemedAfterSingleLogout.token, true);
+  await rejects(() => auth.consumeHandoffTicket(pendingBeforeLogoutAll.ticket), 'ADMIN_HANDOFF_INVALID');
+
+  // 二次校验发现无有效后台身份时统一返回 401 ADMIN_HANDOFF_INVALID（不暴露 403 防枚举）
+  const directRevokeTicket = await auth.issueHandoffTicket('manager');
+  await store.query("DELETE FROM admin_grants WHERE member_id='manager'");
+  await assert.rejects(
+    () => auth.consumeHandoffTicket(directRevokeTicket.ticket),
+    { code: 'ADMIN_HANDOFF_INVALID', status: 401 },
+  );
   await auth.setGrant('platform', 'manager', null);
 });
 

@@ -519,13 +519,89 @@ test('手机一键登录前端与 P0 移动端兜底适配：#handoff 解析、U
   assert.match(apiMod.ERROR_MESSAGES.ADMIN_HANDOFF_INVALID, /火场智控 App/);
 
   const mainJs = fs.readFileSync(path.join(adminDir, 'js', 'main.js'), 'utf8');
-  assert.match(mainJs, /extractHandoffTicket/);
-  assert.match(mainJs, /history\.replaceState\(null,\s*'',\s*'\/admin\/#\/sites'\)/);
+  assert.match(mainJs, /createHandoffConsumer/);
+  assert.match(mainJs, /window\.addEventListener\('hashchange'/);
   assert.match(mainJs, /\/login\/handoff/);
   assert.ok(
-    mainJs.indexOf("history.replaceState(null, '', '/admin/#/sites')") < mainJs.indexOf("'/login/handoff'"),
-    'must scrub #handoff from URL before POST /login/handoff',
+    mainJs.indexOf("window.addEventListener('hashchange'") < mainJs.indexOf('createRouter('),
+    'handoff hashchange listener must be registered before createRouter',
   );
+
+  // Simulate same-tab reuse via hashchange: handoff listener scrubs URL before POST and router skips #handoff=
+  const hashListeners = [];
+  const origWindow = globalThis.window;
+  const origHistory = globalThis.history;
+  let currentHash = '#/sites';
+  const callLog = [];
+  let resolveExchange;
+  globalThis.window = {
+    location: {
+      get hash() { return currentHash; },
+      set hash(v) { currentHash = v; },
+    },
+    addEventListener(event, fn) {
+      if (event === 'hashchange') hashListeners.push(fn);
+    },
+  };
+  globalThis.history = {
+    replaceState(_state, _title, url) {
+      callLog.push(`replace:${url}`);
+      const idx = String(url).indexOf('#');
+      currentHash = idx >= 0 ? String(url).slice(idx) : '';
+    },
+    pushState(_state, _title, url) {
+      callLog.push(`push:${url}`);
+    },
+  };
+  try {
+    const successes = [];
+    const failures = [];
+    const consumeHandoff = routerMod.createHandoffConsumer({
+      exchangeTicket: (ticket) => {
+        callLog.push(`exchange:${ticket}`);
+        return new Promise((resolve) => {
+          resolveExchange = () => resolve({ member: { id: 'p1', real_name: '张三' }, csrf: 'csrf-1' });
+        });
+      },
+      onSuccess: (member, csrf) => successes.push({ member, csrf }),
+      onFailure: (msg) => failures.push(msg),
+    });
+    globalThis.window.addEventListener('hashchange', () => { void consumeHandoff(); });
+    routerMod.createRouter({
+      getMember: () => ({ id: 'p1', admin_role: 'platform_admin' }),
+      onRouteChange: (route) => callLog.push(`route:${route}`),
+    });
+
+    // Trigger hashchange with #handoff=ticket-abc while already logged in
+    currentHash = '#handoff=ticket-abc';
+    for (const fn of hashListeners) fn();
+    // Immediately scrubbed before POST resolves, and router did NOT navigate
+    assert.deepEqual(callLog, ['replace:/admin/#/sites', 'exchange:ticket-abc']);
+    assert.equal(currentHash, '#/sites');
+
+    // Re-entrant hashchange while in-flight still scrubs URL without duplicating exchange
+    currentHash = '#handoff=ticket-dup';
+    for (const fn of hashListeners) fn();
+    assert.deepEqual(callLog, ['replace:/admin/#/sites', 'exchange:ticket-abc', 'replace:/admin/#/sites']);
+    assert.equal(currentHash, '#/sites');
+
+    resolveExchange();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(successes.length, 1);
+    assert.equal(successes[0].csrf, 'csrf-1');
+    assert.equal(failures.length, 0);
+
+    // Empty #handoff= scrubs URL and reports failure without calling exchange
+    currentHash = '#handoff=';
+    await consumeHandoff();
+    assert.equal(currentHash, '#/sites');
+    assert.equal(failures.length, 1);
+  } finally {
+    if (origWindow === undefined) delete globalThis.window;
+    else globalThis.window = origWindow;
+    if (origHistory === undefined) delete globalThis.history;
+    else globalThis.history = origHistory;
+  }
 
   const accessJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'access', 'index.js'), 'utf8');
   assert.match(accessJs, /mobile_handoff_issued:/);

@@ -103,8 +103,12 @@ function createAdminAuth(store, now = Date.now, { onGrantChanged } = {}) {
   async function logout(token, all = false) {
     return store.transaction(async () => {
       const member = await session(token, undefined, false, false);
+      const time = now();
       await query(all ? 'UPDATE admin_sessions SET revoked_at=$2 WHERE member_id=$1 AND revoked_at IS NULL'
-        : 'UPDATE admin_sessions SET revoked_at=$2 WHERE token_hash=$1', [all ? member.id : hash(token), now()]);
+        : 'UPDATE admin_sessions SET revoked_at=$2 WHERE token_hash=$1', [all ? member.id : hash(token), time]);
+      if (all) {
+        await query('UPDATE admin_handoff_tickets SET consumed_at=$2 WHERE member_id=$1 AND consumed_at IS NULL', [member.id, time]);
+      }
       await audit(member.id, all ? 'logout_all' : 'logout');
     });
   }
@@ -150,7 +154,8 @@ function createAdminAuth(store, now = Date.now, { onGrantChanged } = {}) {
         [time, hash(raw)],
       );
       if (!rows.length) fail('ADMIN_HANDOFF_INVALID', 401);
-      const member = await requireIdentity(rows[0].member_id);
+      const member = await identity(rows[0].member_id);
+      if (!member) fail('ADMIN_HANDOFF_INVALID', 401);
       const token = secret(), csrf = hash(`csrf:${token}`);
       await query(`INSERT INTO admin_sessions(token_hash,member_id,csrf_hash,created_at,last_seen_at)
         VALUES($1,$2,$3,$4,$4)`, [hash(token), member.id, hash(csrf), time]);
