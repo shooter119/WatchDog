@@ -183,7 +183,7 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
 
   const gas = await hazmats.create({
     name_cn: '氯气测试样',
-    un_number: '1017',
+    un_number: '9917',
     danger_category: '2.3 有毒气体',
     water_reactivity: 'normal',
   }, 'platform_1');
@@ -191,7 +191,7 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
 
   const liq = await hazmats.create({
     name_cn: '乙醇测试样',
-    un_number: '1170',
+    un_number: '9970',
     danger_category: '3 易燃液体',
     water_reactivity: 'normal',
   }, 'platform_1');
@@ -199,7 +199,7 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
 
   const wet = await hazmats.create({
     name_cn: '金属钠测试样',
-    un_number: '1428',
+    un_number: '9928',
     danger_category: '4.3 遇湿易燃物品',
     water_reactivity: 'forbidden',
   }, 'platform_1');
@@ -212,9 +212,12 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
     water_reactivity: 'reactive',
   }, 'platform_1');
 
-  // Filtering by category '3' must ONLY return '3 易燃液体', NOT '2.3' or '4.3'
-  const cat3 = await hazmats.list({ category: '3' });
-  assert.deepEqual(cat3.items.map((x) => x.name_cn), ['乙醇测试样']);
+  // Filtering by category '3' must include '乙醇测试样', and MUST NOT match '2.3' or '4.3'
+  const cat3 = await hazmats.list({ category: '3', limit: 200 });
+  const cat3Names = cat3.items.map((x) => x.name_cn);
+  assert.ok(cat3Names.includes('乙醇测试样'));
+  assert.ok(!cat3Names.includes('氯气测试样'));
+  assert.ok(!cat3Names.includes('金属钠测试样'));
 
   // ILIKE wildcard '%' must NOT match unrelated rows
   const pctSearch = await hazmats.list({ query: '%_' });
@@ -235,7 +238,7 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
     mkXlsx([
       {
         中文名: '氯气（别名更新）',
-        UN号: '1017',
+        UN号: '9917',
         危险类别: '2.3 有毒气体',
         蒸汽密度: '2.49 (相对空气)',
       },
@@ -266,13 +269,24 @@ test('危化品后端加固：2.3类有毒气体颜色、精准类别匹配、IL
   // Route handles valid xlsx import cleanly and rejects missing file with 400 JSON
   const missingFile = await fetch(`${base}/api/admin-hazmats-test/import`, { method: 'POST' });
   assert.equal(missingFile.status, 400);
-  const buf = mkXlsx([{ 中文名: '氨气导入测试', UN号: '1005', 危险类别: '2.3 有毒气体' }]);
+  const buf = mkXlsx([{ 中文名: '氨气导入测试', UN号: '9905', 危险类别: '2.3 有毒气体' }]);
   const form = new FormData();
   form.append('file', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'hazmats.xlsx');
   const importRes = await fetch(`${base}/api/admin-hazmats-test/import`, { method: 'POST', body: form });
   assert.equal(importRes.status, 200);
   const importData = await importRes.json();
   assert.equal(importData.imported, 1);
+
+  // Web admin hazmats view covers all 180-item categories (incl. class 2 for seed-1950),
+  // page-size selector, remainingAliases count, page reset on add & default sign color
+  const hazmatIndexSrc = fs.readFileSync(path.join(adminDir, 'js', 'views', 'hazmats', 'index.js'), 'utf8');
+  const hazmatModalSrc = fs.readFileSync(path.join(adminDir, 'js', 'views', 'hazmats', 'form-modal.js'), 'utf8');
+  for (const cat of ['2', '2.1', '2.2', '2.3', '4.1', '4.2', '4.3', '9']) {
+    assert.ok(hazmatIndexSrc.includes(`value: '${cat}'`), `missing category filter ${cat}`);
+  }
+  assert.ok(hazmatIndexSrc.includes('PAGE_SIZE_OPTIONS'));
+  assert.ok(hazmatIndexSrc.includes('remainingAliases'));
+  assert.ok(hazmatModalSrc.includes("value: 'default'"));
 });
 
 test('前端 ES 模块纯函数：出处保留、地图互斥、危化品无兜底用水、全景场景构造与会话草稿恢复', async () => {

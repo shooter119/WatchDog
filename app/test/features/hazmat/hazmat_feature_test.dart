@@ -90,9 +90,79 @@ void main() {
       addTearDown(store.dispose);
 
       await store.initialize();
+      expect(store.totalCount, 180);
       await store.setWaterFilter('forbidden');
       expect(store.results, isNotEmpty);
       expect(store.results.every((item) => item.isWaterForbidden), isTrue);
+    });
+
+    test('云端同步接口异常时静默回退本地 180 种内置危化品且检索正常', () async {
+      final failingGateway = HazmatGateway(
+        syncHazmats: ({int since = 0, int limit = 500}) async {
+          throw Exception('network unreachable');
+        },
+        generateHazmatAiCard: (_) async => const HazmatAiResult(found: false),
+      );
+      final store = HazmatStore(gateway: failingGateway);
+      addTearDown(store.dispose);
+
+      await store.initialize();
+      expect(store.loadingLocal, isFalse);
+      expect(store.syncedFromServer, isFalse);
+      expect(store.totalCount, 180);
+
+      await store.updateQuery('1075');
+      expect(store.activeItem, isNotNull);
+      expect(store.activeItem!.nameCn, '液化石油气');
+    });
+
+    test('HazmatStore 分页同步在 hasMore=true 时使用 nextSince 续拉不跳过后续页', () async {
+      final requestedSince = <int>[];
+      final pagedGateway = HazmatGateway(
+        syncHazmats: ({int since = 0, int limit = 500}) async {
+          requestedSince.add(since);
+          if (requestedSince.length == 1) {
+            return const HazmatSyncResult(
+              serverTime: 1800000900000,
+              hasMore: true,
+              nextSince: 1800000100000,
+              items: [
+                HazmatItem(
+                  id: 'store-page-1',
+                  nameCn: '门店分页一',
+                  unNumber: '9931',
+                  updatedAt: 1800000100000,
+                  source: 'server',
+                ),
+              ],
+            );
+          }
+          return const HazmatSyncResult(
+            serverTime: 1800000900000,
+            hasMore: false,
+            nextSince: 1800000900000,
+            items: [
+              HazmatItem(
+                id: 'store-page-2',
+                nameCn: '门店分页二',
+                unNumber: '9932',
+                updatedAt: 1800000200000,
+                source: 'server',
+              ),
+            ],
+          );
+        },
+        generateHazmatAiCard: (_) async => const HazmatAiResult(found: false),
+      );
+      final store = HazmatStore(gateway: pagedGateway);
+      addTearDown(store.dispose);
+
+      await store.initialize();
+      expect(requestedSince.length, 2);
+      expect(requestedSince[1], 1800000100000);
+      await store.updateQuery('9932');
+      expect(store.activeItem, isNotNull);
+      expect(store.activeItem!.nameCn, '门店分页二');
     });
   });
 

@@ -18,11 +18,14 @@ function cleanAliases(val) {
 
 function normalizeWaterReactivity(val, forbiddenText = '') {
   const s = cleanString(val).toLowerCase();
+  if (s === 'forbidden' || s === 'reactive' || s === 'normal') {
+    return s;
+  }
   const f = cleanString(forbiddenText).toLowerCase();
-  if (s === 'forbidden' || s.includes('严禁用水') || s.includes('禁水') || f.includes('严禁用水') || f.includes('禁水')) {
+  if (s.includes('严禁用水') || s.includes('禁水') || f.includes('严禁用水') || f.includes('禁水')) {
     return 'forbidden';
   }
-  if (s === 'reactive' || s.includes('遇水') || s.includes('水解') || f.includes('遇水') || f.includes('水解')) {
+  if (s.includes('遇水') || s.includes('水解') || f.includes('遇水') || f.includes('水解')) {
     return 'reactive';
   }
   return 'normal';
@@ -34,7 +37,7 @@ function escapeIlike(val) {
 
 function normalizeSignColor(category = '', explicitColor = '') {
   const color = cleanString(explicitColor).toLowerCase();
-  if (['red', 'blue', 'yellow', 'white', 'black_white'].includes(color)) return color;
+  if (['red', 'blue', 'yellow', 'white', 'black_white', 'default'].includes(color)) return color;
   const cat = cleanString(category);
   if (cat.includes('4.3') || cat.includes('遇水') || cat.includes('遇湿')) return 'blue';
   if (cat.includes('2.3') || cat.includes('6') || cat.includes('毒')) return 'white';
@@ -42,6 +45,17 @@ function normalizeSignColor(category = '', explicitColor = '') {
   if (cat.includes('5') || cat.includes('氧化') || cat.includes('过氧化')) return 'yellow';
   if (/(?:^|[^\d.])3(?:\.\d+)?(?:$|[^\d])/.test(cat) || cat.includes('2.1') || cat.includes('易燃')) return 'red';
   return '';
+}
+
+function normalizeHazmatRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const copy = { ...row };
+  for (const key of ['created_at', 'updated_at']) {
+    if (typeof copy[key] === 'string' && /^-?\d+$/.test(copy[key])) {
+      copy[key] = Number(copy[key]);
+    }
+  }
+  return copy;
 }
 
 function createHazardousChemicals(store) {
@@ -71,15 +85,29 @@ function createHazardousChemicals(store) {
 
       const trimmedQ = cleanString(q);
       if (trimmedQ) {
+        const unStripped = trimmedQ.replace(/^un[\s-]*/i, '').trim();
         params.push(`%${escapeIlike(trimmedQ)}%`);
-        conditions.push(`(
-          name_cn ILIKE $${idx} ESCAPE '\\' OR
-          name_en ILIKE $${idx} ESCAPE '\\' OR
-          un_number ILIKE $${idx} ESCAPE '\\' OR
-          cas_number ILIKE $${idx} ESCAPE '\\' OR
-          array_to_string(aliases, ' ') ILIKE $${idx} ESCAPE '\\'
-        )`);
-        idx++;
+        const baseParam = idx++;
+        if (unStripped && unStripped !== trimmedQ && /^\d{1,4}$/.test(unStripped)) {
+          params.push(`%${escapeIlike(unStripped)}%`);
+          const unParam = idx++;
+          conditions.push(`(
+            name_cn ILIKE $${baseParam} ESCAPE '\\' OR
+            name_en ILIKE $${baseParam} ESCAPE '\\' OR
+            un_number ILIKE $${baseParam} ESCAPE '\\' OR
+            un_number ILIKE $${unParam} ESCAPE '\\' OR
+            cas_number ILIKE $${baseParam} ESCAPE '\\' OR
+            array_to_string(aliases, ' ') ILIKE $${baseParam} ESCAPE '\\'
+          )`);
+        } else {
+          conditions.push(`(
+            name_cn ILIKE $${baseParam} ESCAPE '\\' OR
+            name_en ILIKE $${baseParam} ESCAPE '\\' OR
+            un_number ILIKE $${baseParam} ESCAPE '\\' OR
+            cas_number ILIKE $${baseParam} ESCAPE '\\' OR
+            array_to_string(aliases, ' ') ILIKE $${baseParam} ESCAPE '\\'
+          )`);
+        }
       }
 
       const trimmedCat = cleanString(category);
@@ -101,7 +129,7 @@ function createHazardousChemicals(store) {
         idx++;
       }
 
-      const safeLimit = Math.min(Math.max(1, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 50), 100);
+      const safeLimit = Math.min(Math.max(1, Number.isFinite(Number(limit)) ? Math.floor(Number(limit)) : 50), 200);
       const safeOffset = Math.max(0, Number.isFinite(Number(offset)) ? Math.floor(Number(offset)) : 0);
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
@@ -118,7 +146,8 @@ function createHazardousChemicals(store) {
       `;
       const dataRes = await query(dataSql, pageParams);
 
-      const items = dataRes.rows.map(row => {
+      const items = dataRes.rows.map(rawRow => {
+        const row = normalizeHazmatRow(rawRow);
         let matchedAlias = '';
         if (trimmedQ && Array.isArray(row.aliases)) {
           const lowerQ = trimmedQ.toLowerCase();
@@ -138,7 +167,7 @@ function createHazardousChemicals(store) {
 
     async getById(id) {
       const res = await query('SELECT * FROM hazardous_chemicals WHERE id = $1', [id]);
-      return res.rows[0] || null;
+      return res.rows[0] ? normalizeHazmatRow(res.rows[0]) : null;
     },
 
     async create(data, actorId = null) {
@@ -203,12 +232,12 @@ function createHazardousChemicals(store) {
       ];
 
       const res = await query(sql, values);
-      return res.rows[0];
+      return normalizeHazmatRow(res.rows[0]);
     },
 
     async update(id, data, actorId = null) {
       const existing = await this.getById(id);
-      if (!existing) {
+      if (!existing || !existing.active) {
         const err = new Error('危化品记录不存在');
         err.status = 404;
         err.code = 'HAZMAT_NOT_FOUND';
@@ -293,7 +322,7 @@ function createHazardousChemicals(store) {
       ];
 
       const res = await query(sql, values);
-      return res.rows[0];
+      return normalizeHazmatRow(res.rows[0]);
     },
 
     async remove(id, actorId = null) {
@@ -495,28 +524,109 @@ function createHazardousChemicals(store) {
     async listChanges({ since = 0, limit = 500 } = {}) {
       const sinceMs = Math.max(0, Math.floor(Number(since) || 0));
       const safeLimit = Math.min(Math.max(1, Math.floor(Number(limit) || 500)), 1000);
+      const serverTime = Date.now();
+
+      // 1. 拉取活跃变更记录（多查 1 条判断 hasMore，并在同毫秒边界处完整收拢同毫秒记录避免漏同步）
       const itemsRes = await query(
         `SELECT * FROM hazardous_chemicals
          WHERE active = true AND updated_at > $1
-         ORDER BY updated_at ASC
+         ORDER BY updated_at ASC, id ASC
          LIMIT $2`,
-        [sinceMs, safeLimit]
+        [sinceMs, safeLimit + 1]
       );
-      let deletedIds = [];
-      if (sinceMs > 0) {
-        const delRes = await query(
-          `SELECT id FROM hazardous_chemicals
-           WHERE active = false AND updated_at > $1
-           ORDER BY updated_at ASC
-           LIMIT 1000`,
-          [sinceMs]
-        );
-        deletedIds = delRes.rows.map((row) => row.id);
+      let rawItems = itemsRes.rows.map(normalizeHazmatRow);
+      let itemsHasMore = rawItems.length > safeLimit;
+      let itemsNextSince = null;
+
+      if (itemsHasMore) {
+        const pageItems = rawItems.slice(0, safeLimit);
+        const overflowItem = rawItems[safeLimit];
+        const boundaryTs = pageItems[pageItems.length - 1].updated_at;
+        if (overflowItem.updated_at === boundaryTs) {
+          const sameTsRes = await query(
+            `SELECT * FROM hazardous_chemicals
+             WHERE active = true AND updated_at = $1
+             ORDER BY id ASC`,
+            [boundaryTs]
+          );
+          const seen = new Set(pageItems.map((r) => r.id));
+          for (const row of sameTsRes.rows.map(normalizeHazmatRow)) {
+            if (!seen.has(row.id)) {
+              pageItems.push(row);
+              seen.add(row.id);
+            }
+          }
+          const moreAfterBoundary = await query(
+            `SELECT 1 FROM hazardous_chemicals
+             WHERE active = true AND updated_at > $1
+             LIMIT 1`,
+            [boundaryTs]
+          );
+          itemsHasMore = moreAfterBoundary.rowCount > 0;
+        }
+        rawItems = pageItems;
+        if (itemsHasMore) {
+          itemsNextSince = boundaryTs;
+        }
       }
+
+      // 2. 拉取软删除记录（包括 since=0 首次同步，确保新装 App 下线管理员已删除的 seed-* 条目）
+      const delLimit = 1000;
+      const delRes = await query(
+        `SELECT id, updated_at FROM hazardous_chemicals
+         WHERE active = false AND updated_at > $1
+         ORDER BY updated_at ASC, id ASC
+         LIMIT $2`,
+        [sinceMs, delLimit + 1]
+      );
+      let rawDeleted = delRes.rows.map(normalizeHazmatRow);
+      let delHasMore = rawDeleted.length > delLimit;
+      let delNextSince = null;
+
+      if (delHasMore) {
+        const pageDel = rawDeleted.slice(0, delLimit);
+        const overflowDel = rawDeleted[delLimit];
+        const boundaryTs = pageDel[pageDel.length - 1].updated_at;
+        if (overflowDel.updated_at === boundaryTs) {
+          const sameTsDel = await query(
+            `SELECT id, updated_at FROM hazardous_chemicals
+             WHERE active = false AND updated_at = $1
+             ORDER BY id ASC`,
+            [boundaryTs]
+          );
+          const seen = new Set(pageDel.map((r) => r.id));
+          for (const row of sameTsDel.rows.map(normalizeHazmatRow)) {
+            if (!seen.has(row.id)) {
+              pageDel.push(row);
+              seen.add(row.id);
+            }
+          }
+          const moreDelAfter = await query(
+            `SELECT 1 FROM hazardous_chemicals
+             WHERE active = false AND updated_at > $1
+             LIMIT 1`,
+            [boundaryTs]
+          );
+          delHasMore = moreDelAfter.rowCount > 0;
+        }
+        rawDeleted = pageDel;
+        if (delHasMore) {
+          delNextSince = boundaryTs;
+        }
+      }
+
+      const hasMore = itemsHasMore || delHasMore;
+      const candidateCursors = [itemsNextSince, delNextSince].filter((v) => typeof v === 'number');
+      const nextSince = hasMore && candidateCursors.length > 0
+        ? Math.min(...candidateCursors)
+        : serverTime;
+
       return {
-        items: itemsRes.rows,
-        deleted_ids: deletedIds,
-        server_time: Date.now()
+        items: rawItems,
+        deleted_ids: rawDeleted.map((row) => row.id),
+        has_more: hasMore,
+        next_since: nextSince,
+        server_time: serverTime
       };
     },
 
@@ -532,7 +642,7 @@ function createHazardousChemicals(store) {
            LIMIT 1`,
           [unMatch[1]]
         );
-        return res.rows[0] || null;
+        return res.rows[0] ? normalizeHazmatRow(res.rows[0]) : null;
       }
       const res = await query(
         `SELECT * FROM hazardous_chemicals
@@ -544,7 +654,7 @@ function createHazardousChemicals(store) {
          LIMIT 1`,
         [q]
       );
-      return res.rows[0] || null;
+      return res.rows[0] ? normalizeHazmatRow(res.rows[0]) : null;
     }
   };
 }

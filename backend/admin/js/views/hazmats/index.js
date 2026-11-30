@@ -10,7 +10,8 @@ import { computeRiskPopoverPosition, shouldOpenDrawerFromRowClick } from './tabl
 
 export { computeRiskPopoverPosition, shouldOpenDrawerFromRowClick };
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [20, 50, 100];
 
 export function createHazmatsView() {
   let mounted = false;
@@ -18,6 +19,7 @@ export function createHazmatsView() {
   let currentCategory = '';
   let currentWater = '';
   let currentPage = 0;
+  let pageSize = DEFAULT_PAGE_SIZE;
   let totalCount = 0;
   let loadSeq = 0;
   let loadAbort = null;
@@ -27,6 +29,7 @@ export function createHazmatsView() {
   let searchInput = null;
   let waterSelect = null;
   let categorySelect = null;
+  let resetFilterBtn = null;
   let tableContainer = null;
   let paginationContainer = null;
 
@@ -77,10 +80,11 @@ export function createHazmatsView() {
     searchInput = el('input', {
       type: 'search',
       className: 'field-control',
-      placeholder: '搜索中文名、英文名、俗名、UN 或 CAS 号…',
+      placeholder: '搜索中文名、英文名、俗名、UN（如 1075）或 CAS 号…',
       value: currentQuery,
       onInput: () => {
         currentQuery = searchInput.value.trim();
+        updateResetButtonState();
         debouncedSearch();
       },
     });
@@ -93,6 +97,7 @@ export function createHazmatsView() {
         onChange: () => {
           currentWater = waterSelect.value;
           currentPage = 0;
+          updateResetButtonState();
           loadList();
         },
       },
@@ -111,25 +116,53 @@ export function createHazmatsView() {
         onChange: () => {
           currentCategory = categorySelect.value;
           currentPage = 0;
+          updateResetButtonState();
           loadList();
         },
       },
       el('option', { value: '' }, '全部危险类别'),
-      el('option', { value: '2.1' }, '2.1 易燃气体'),
-      el('option', { value: '2.3' }, '2.3 有毒气体'),
+      el('option', { value: '2' }, '第2类 气体（含气雾剂）'),
+      el('option', { value: '2.1' }, '第2.1类 易燃气体'),
+      el('option', { value: '2.2' }, '第2.2类 不燃/氧化气体'),
+      el('option', { value: '2.3' }, '第2.3类 毒性气体'),
       el('option', { value: '3' }, '第3类 易燃液体'),
-      el('option', { value: '4.3' }, '4.3 遇水放易燃气体'),
-      el('option', { value: '5' }, '第5类 氧化性物质'),
+      el('option', { value: '4.1' }, '第4.1项 易燃固体'),
+      el('option', { value: '4.2' }, '第4.2项 自燃物质'),
+      el('option', { value: '4.3' }, '第4.3项 遇水放易燃气体'),
+      el('option', { value: '5' }, '第5类 氧化性/过氧化物'),
       el('option', { value: '6' }, '第6类 毒性物质'),
       el('option', { value: '8' }, '第8类 腐蚀品'),
+      el('option', { value: '9' }, '第9类 杂项危险物质'),
     );
     categorySelect.value = currentCategory;
+
+    resetFilterBtn = el('button', {
+      type: 'button',
+      className: 'btn btn-subtle btn-sm',
+      hidden: true,
+      onClick: () => {
+        currentQuery = '';
+        currentWater = '';
+        currentCategory = '';
+        currentPage = 0;
+        if (searchInput) searchInput.value = '';
+        if (waterSelect) waterSelect.value = '';
+        if (categorySelect) categorySelect.value = '';
+        updateResetButtonState();
+        loadList();
+      },
+    }, '清空筛选');
 
     const addBtn = el('button', {
       type: 'button',
       className: 'btn btn-primary btn-sm',
-      onClick: () => openHazmatFormModal(null, { onSaved: () => loadList() }),
-    }, '+ 手工录入');
+      onClick: () => openHazmatFormModal(null, {
+        onSaved: () => {
+          currentPage = 0;
+          return loadList();
+        },
+      }),
+    }, '+ 新增危化品');
 
     const importBtn = el('button', {
       type: 'button',
@@ -148,7 +181,7 @@ export function createHazmatsView() {
     const toolbar = el(
       'div',
       { className: 'toolbar-card' },
-      el('div', { className: 'filter-group' }, searchInput, waterSelect, categorySelect),
+      el('div', { className: 'filter-group' }, searchInput, waterSelect, categorySelect, resetFilterBtn),
       el('div', { className: 'toolbar-actions' }, templateBtn, importBtn, addBtn),
     );
 
@@ -156,6 +189,12 @@ export function createHazmatsView() {
     paginationContainer = el('div', { className: 'pagination-bar' });
 
     root.replaceChildren(toolbar, tableContainer, paginationContainer);
+    updateResetButtonState();
+  }
+
+  function updateResetButtonState() {
+    if (!resetFilterBtn) return;
+    resetFilterBtn.hidden = !(currentQuery || currentWater || currentCategory);
   }
 
   async function handleDelete(item) {
@@ -222,11 +261,12 @@ export function createHazmatsView() {
         if (item.matched_alias) {
           aliasNodes.push(el('span', { className: 'alias-hit-tag' }, `命中别名：${item.matched_alias}`));
         }
-        aliases.filter((a) => a !== item.matched_alias).slice(0, 3).forEach((a) => {
+        const remainingAliases = aliases.filter((a) => a !== item.matched_alias);
+        remainingAliases.slice(0, 3).forEach((a) => {
           aliasNodes.push(el('span', { className: 'alias-tag' }, a));
         });
-        if (aliases.length > 3) {
-          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${aliases.length - 3}`));
+        if (remainingAliases.length > 3) {
+          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${remainingAliases.length - 3}`));
         }
 
         const viewBtn = el('button', {
@@ -374,7 +414,22 @@ export function createHazmatsView() {
 
   function renderPagination() {
     if (!paginationContainer) return;
-    const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+    const pageSizeSelect = el(
+      'select',
+      {
+        className: 'select-control hazmat-page-size-select',
+        'aria-label': '每页显示条数',
+        onChange: () => {
+          pageSize = Number(pageSizeSelect.value) || DEFAULT_PAGE_SIZE;
+          currentPage = 0;
+          loadList();
+        },
+      },
+      ...PAGE_SIZE_OPTIONS.map((size) => el('option', { value: String(size) }, `每页 ${size} 条`)),
+    );
+    pageSizeSelect.value = String(pageSize);
+
     const prevBtn = el('button', {
       type: 'button',
       className: 'btn btn-secondary btn-sm',
@@ -401,7 +456,7 @@ export function createHazmatsView() {
 
     paginationContainer.replaceChildren(
       el('span', { className: 'pagination-info' }, `共 ${totalCount} 条危化品 · 第 ${currentPage + 1} / ${totalPages} 页`),
-      el('div', { className: 'pagination-controls' }, prevBtn, nextBtn),
+      el('div', { className: 'pagination-controls' }, pageSizeSelect, prevBtn, nextBtn),
     );
   }
 
@@ -417,8 +472,8 @@ export function createHazmatsView() {
     );
 
     const params = new URLSearchParams();
-    params.set('limit', String(PAGE_SIZE));
-    params.set('offset', String(currentPage * PAGE_SIZE));
+    params.set('limit', String(pageSize));
+    params.set('offset', String(currentPage * pageSize));
     if (currentQuery) params.set('q', currentQuery);
     if (currentCategory) params.set('category', currentCategory);
     if (currentWater) params.set('water', currentWater);
@@ -427,7 +482,7 @@ export function createHazmatsView() {
       const { data } = await apiRequest(`/hazmats?${params.toString()}`, { signal: loadAbort.signal });
       if (seq !== loadSeq) return;
       totalCount = Number(data.total || 0);
-      const maxPage = Math.max(0, Math.ceil(totalCount / PAGE_SIZE) - 1);
+      const maxPage = Math.max(0, Math.ceil(totalCount / pageSize) - 1);
       if (currentPage > maxPage) {
         currentPage = maxPage;
         await loadList();
@@ -453,6 +508,7 @@ export function createHazmatsView() {
     if (searchInput) searchInput.value = currentQuery;
     if (waterSelect) waterSelect.value = currentWater;
     if (categorySelect) categorySelect.value = currentCategory;
+    updateResetButtonState();
     await loadList();
   }
 
@@ -473,10 +529,12 @@ export function createHazmatsView() {
     currentCategory = '';
     currentWater = '';
     currentPage = 0;
+    pageSize = DEFAULT_PAGE_SIZE;
     totalCount = 0;
     searchInput = null;
     waterSelect = null;
     categorySelect = null;
+    resetFilterBtn = null;
     tableContainer = null;
     paginationContainer = null;
     $('hazmat-manager')?.replaceChildren();

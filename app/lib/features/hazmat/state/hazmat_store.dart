@@ -101,15 +101,23 @@ class HazmatStore extends ChangeNotifier {
           limit: _syncPageSize,
         );
         if (_disposed) return;
+        final cursor = HazmatLocalStore.resolveSyncCursor(
+          res,
+          currentSince: since,
+          pageSize: _syncPageSize,
+        );
         if (res.items.isNotEmpty ||
             res.deletedIds.isNotEmpty ||
-            res.serverTime > since) {
-          await _localStore.applySyncResult(res);
+            cursor.nextCursor > since) {
+          await _localStore.applySyncResult(
+            res,
+            cursorOverride: cursor.nextCursor,
+          );
         }
-        if (res.items.length < _syncPageSize || res.serverTime <= since) {
+        if (!cursor.hasMore) {
           break;
         }
-        since = res.serverTime;
+        since = cursor.nextCursor;
       }
       if (_disposed) return;
       _syncedFromServer = true;

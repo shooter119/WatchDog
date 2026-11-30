@@ -292,11 +292,15 @@ class HazmatSyncResult {
   final List<HazmatItem> items;
   final List<String> deletedIds;
   final int serverTime;
+  final bool? hasMore;
+  final int? nextSince;
 
   const HazmatSyncResult({
     this.items = const [],
     this.deletedIds = const [],
     this.serverTime = 0,
+    this.hasMore,
+    this.nextSince,
   });
 
   factory HazmatSyncResult.fromJson(Map<String, dynamic> json) {
@@ -323,10 +327,19 @@ class HazmatSyncResult {
     final serverTime = serverTimeRaw is num
         ? serverTimeRaw.toInt()
         : int.tryParse((serverTimeRaw ?? '0').toString()) ?? 0;
+    final bool? hasMore = json.containsKey('has_more')
+        ? json['has_more'] == true
+        : null;
+    final nextSinceRaw = json['next_since'];
+    final int? nextSince = nextSinceRaw is num
+        ? nextSinceRaw.toInt()
+        : (nextSinceRaw is String ? int.tryParse(nextSinceRaw.trim()) : null);
     return HazmatSyncResult(
       items: items,
       deletedIds: deletedIds,
       serverTime: serverTime,
+      hasMore: hasMore,
+      nextSince: nextSince,
     );
   }
 }

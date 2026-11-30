@@ -34,6 +34,7 @@ export function openHazmatFormModal(item = null, { onSaved }) {
     el('option', { value: 'yellow' }, '黄色（氧化/过氧化物）'),
     el('option', { value: 'white' }, '白色（毒性气体/毒害品）'),
     el('option', { value: 'black_white' }, '黑白（腐蚀品）'),
+    el('option', { value: 'default' }, '中性灰（不燃气体/杂项）'),
   );
   signColor.value = item?.danger_sign_color || '';
 
@@ -48,23 +49,25 @@ export function openHazmatFormModal(item = null, { onSaved }) {
 
   const tagInput = createTagInput({ initialTags: item?.aliases || [] });
 
-  const dangerSummary = el('textarea', { className: 'textarea-control', value: item?.danger_summary || '', placeholder: '概括燃烧、爆炸、毒性或反应风险' });
-  const forbiddenAgents = el('textarea', { className: 'textarea-control', value: item?.forbidden_agents || '', placeholder: '例如：严禁用水、泡沫、二氧化碳灭火剂' });
-  const extinguishingAgents = el('textarea', { className: 'textarea-control', value: item?.extinguishing_agents || '', placeholder: '例如：干砂、D类金属专用干粉、石墨粉' });
-  const firefightingTips = el('textarea', { className: 'textarea-control', value: item?.firefighting_tips || '', placeholder: '上风向站位、冷却保护、次生毒气防范等战术要点' });
+  const dangerSummary = el('textarea', { className: 'textarea-control', rows: 3, value: item?.danger_summary || '', placeholder: '概括燃烧、爆炸、毒性或反应风险' });
+  const forbiddenAgents = el('textarea', { className: 'textarea-control', rows: 2, value: item?.forbidden_agents || '', placeholder: '例如：严禁用水、泡沫、二氧化碳灭火剂' });
+  const extinguishingAgents = el('textarea', { className: 'textarea-control', rows: 2, value: item?.extinguishing_agents || '', placeholder: '例如：干砂、D类金属专用干粉、石墨粉' });
+  const firefightingTips = el('textarea', { className: 'textarea-control', rows: 4, value: item?.firefighting_tips || '', placeholder: '上风向站位、冷却保护、次生毒气防范等战术要点' });
   const protectiveLevel = el('input', { type: 'text', className: 'field-control', value: item?.protective_level || '', placeholder: '例如：正压式空呼 + 一级防化服' });
   const isolationDistance = el('input', { type: 'text', className: 'field-control', value: item?.isolation_distance || '', placeholder: '例如：初期隔离 100m，大火下风向疏散 800m' });
-  const leakHandling = el('textarea', { className: 'textarea-control', value: item?.leak_handling || '', placeholder: '泄漏堵漏、围堰、吸附及排污要求' });
-  const firstAid = el('textarea', { className: 'textarea-control', value: item?.first_aid || '', placeholder: '皮肤/眼部/吸入接触急救与洗消说明' });
+  const leakHandling = el('textarea', { className: 'textarea-control', rows: 3, value: item?.leak_handling || '', placeholder: '泄漏堵漏、围堰、吸附及排污要求' });
+  const firstAid = el('textarea', { className: 'textarea-control', rows: 3, value: item?.first_aid || '', placeholder: '皮肤/眼部/吸入接触急救与洗消说明' });
   const appearance = el('input', { type: 'text', className: 'field-control', value: item?.appearance || '', placeholder: '颜色、物态、气味特征' });
   const flashPoint = el('input', { type: 'text', className: 'field-control', value: item?.flash_point || '', placeholder: '例如：-11°C 或 不燃' });
   const explosionLimit = el('input', { type: 'text', className: 'field-control', value: item?.explosion_limit || '', placeholder: '例如：1.2% - 7.5%' });
   const vaporDensity = el('input', { type: 'text', className: 'field-control', value: item?.vapor_density || '', placeholder: '相对空气密度，如 4.12（重于空气）' });
-  const notes = el('textarea', { className: 'textarea-control', value: item?.notes || '', placeholder: '储存条件或其他补充注意事项' });
+  const notes = el('textarea', { className: 'textarea-control', rows: 2, value: item?.notes || '', placeholder: '现场口诀、储存条件或其他补充注意事项' });
 
   const errorBanner = el('div', { className: 'inline-alert inline-alert-danger', role: 'alert', hidden: true });
-  const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, isEdit ? '保存修改' : '确认录入');
+  const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, isEdit ? '保存修改' : '确认新增');
   const cancelBtn = el('button', { type: 'button', className: 'btn btn-secondary' }, '取消');
+
+  const sectionHeading = (title) => el('div', { className: 'hazmat-form-section form-span-full' }, title);
 
   const body = el(
     'div',
@@ -73,6 +76,7 @@ export function openHazmatFormModal(item = null, { onSaved }) {
     el(
       'div',
       { className: 'form-grid-2' },
+      sectionHeading('基础识别与分类'),
       labeledField(`${uid}-name-cn`, '中文品名', nameCn, { required: true }),
       labeledField(`${uid}-name-en`, '英文名称', nameEn),
       labeledField(`${uid}-un`, 'UN 编号', unNum),
@@ -86,19 +90,22 @@ export function openHazmatFormModal(item = null, { onSaved }) {
         el('span', { className: 'form-label' }, '别名 / 俗名 / 商品名'),
         tagInput.element,
       ),
+      sectionHeading('核心风险与灭火战术'),
       labeledField(`${uid}-summary`, '核心风险概述', dangerSummary, { spanFull: true }),
       labeledField(`${uid}-forbid`, '禁用灭火剂', forbiddenAgents, { spanFull: true }),
       labeledField(`${uid}-ext`, '推荐灭火剂', extinguishingAgents, { spanFull: true }),
       labeledField(`${uid}-tips`, '扑救战术要点', firefightingTips, { spanFull: true }),
+      sectionHeading('个体防护、警戒隔离与应急处置'),
       labeledField(`${uid}-protect`, '防护等级', protectiveLevel),
       labeledField(`${uid}-iso`, '隔离 / 疏散距离', isolationDistance),
       labeledField(`${uid}-leak`, '泄漏处置', leakHandling, { spanFull: true }),
       labeledField(`${uid}-aid`, '急救与洗消措施', firstAid, { spanFull: true }),
+      sectionHeading('理化特性与战术口诀'),
       labeledField(`${uid}-app`, '外观与气味', appearance, { spanFull: true }),
       labeledField(`${uid}-flash`, '闪点 / 自燃点', flashPoint),
       labeledField(`${uid}-exp`, '爆炸极限', explosionLimit),
       labeledField(`${uid}-vapor`, '相对蒸气密度', vaporDensity, { spanFull: true }),
-      labeledField(`${uid}-notes`, '补充备注', notes, { spanFull: true }),
+      labeledField(`${uid}-notes`, '补充备注 / 战术口诀', notes, { spanFull: true }),
     ),
   );
 
