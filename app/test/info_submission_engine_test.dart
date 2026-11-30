@@ -58,20 +58,21 @@ void main() {
         ),
       ];
 
+      // 模拟 AppController.notes 默认降序（最新在前）
       final notes = <Note>[
-        Note(
-          id: 'n1',
-          text: '内攻组出水控火，疏散群众12人',
-          category: NoteCategory.rescue,
-          createdAt: DateTime(2026, 11, 30, 14, 45).millisecondsSinceEpoch,
-          updatedAt: DateTime(2026, 11, 30, 14, 45).millisecondsSinceEpoch,
-        ),
         Note(
           id: 'n2',
           text: '15时10分明火已被扑灭，正在清理残火',
           category: NoteCategory.water,
           createdAt: extinguishedAt.millisecondsSinceEpoch,
           updatedAt: extinguishedAt.millisecondsSinceEpoch,
+        ),
+        Note(
+          id: 'n1',
+          text: '内攻组出水控火，疏散群众12人',
+          category: NoteCategory.rescue,
+          createdAt: DateTime(2026, 11, 30, 14, 45).millisecondsSinceEpoch,
+          updatedAt: DateTime(2026, 11, 30, 14, 45).millisecondsSinceEpoch,
         ),
       ];
 
@@ -104,8 +105,284 @@ void main() {
       expect(text, contains('据现场初步记录：无人员被困，内攻组出水控火，疏散群众12人（请最终核实确认人员伤亡及疏散人数）。'));
       expect(text, contains('目前，起火原因及财产损失正在进一步调查核实中。'));
       expect(text, endsWith('示例县消防救援大队\n2026年11月30日'));
-      // 仅有 1 处伤亡最终核实确认提示，绝不凭空编造未核实的伤亡结论
       expect(InfoSubmissionEngine.countPlaceholders(text), 1);
+    });
+
+    test('倒序 notes（AppController 最新在前）下始终提取最新记录而非旧日志', () {
+      final receivedAt = DateTime(2026, 11, 30, 14, 0);
+      final olderAt = DateTime(2026, 11, 30, 14, 20);
+      final newerAt = DateTime(2026, 11, 30, 14, 50);
+
+      final incident = Incident(
+        id: 'inc-desc',
+        number: '20261130010',
+        title: '示例厂房火灾',
+        status: 'active',
+        createdAt: receivedAt.millisecondsSinceEpoch,
+        lastActivityAt: newerAt.millisecondsSinceEpoch,
+        info: const <String, dynamic>{'location': '示例路10号'},
+      );
+
+      // 最新在前（降序）
+      final descNotes = <Note>[
+        Note(
+          id: 'n-new',
+          text: '复核确认起火部位为二楼成品仓库，过火面积约80平方米，明火已被扑灭。',
+          category: NoteCategory.water,
+          createdAt: newerAt.millisecondsSinceEpoch,
+          updatedAt: newerAt.millisecondsSinceEpoch,
+        ),
+        Note(
+          id: 'n-old',
+          text: '初步判断起火部位为一楼大厅，过火面积约20平方米，明火已被扑灭。',
+          category: NoteCategory.water,
+          createdAt: olderAt.millisecondsSinceEpoch,
+          updatedAt: olderAt.millisecondsSinceEpoch,
+        ),
+      ];
+
+      final text = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: incident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: descNotes,
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 15, 0),
+      );
+
+      expect(text, contains('14时50分明火已被扑灭'));
+      expect(text, contains('起火部位为二楼成品仓库'));
+      expect(text, contains('过火面积约80平方米'));
+      expect(text, isNot(contains('一楼大厅')));
+      expect(text, isNot(contains('20平方米')));
+    });
+
+    test('支持「火势已控制」阶段识别且不与扑灭混淆', () {
+      final receivedAt = DateTime(2026, 11, 30, 14, 0);
+      final controlledAt = DateTime(2026, 11, 30, 14, 35);
+      final incident = Incident(
+        id: 'inc-ctrl',
+        number: '20261130011',
+        title: '示例商铺火灾',
+        status: 'active',
+        createdAt: receivedAt.millisecondsSinceEpoch,
+        lastActivityAt: controlledAt.millisecondsSinceEpoch,
+        info: const <String, dynamic>{'location': '示例路20号'},
+      );
+
+      final notes = <Note>[
+        Note(
+          id: 'n1',
+          text: '火势已得到控制，内攻组正在清理阴燃点',
+          category: NoteCategory.water,
+          createdAt: controlledAt.millisecondsSinceEpoch,
+          updatedAt: controlledAt.millisecondsSinceEpoch,
+        ),
+      ];
+
+      final text = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: incident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: notes,
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 14, 40),
+      );
+
+      expect(text, contains('经消防救援力量全力扑救，14时35分火势已得到控制，目前正在清理残火。'));
+      expect(text, isNot(contains('明火已被扑灭')));
+      expect(text, isNot(contains('正在全力扑救中')));
+    });
+
+    test('非火灾警情（抢险救援/社会救助）按非火灾分支渲染，绝不出现起火部位/明火扑灭', () {
+      final receivedAt = DateTime(2026, 11, 30, 16, 10);
+      final doneAt = DateTime(2026, 11, 30, 16, 45);
+      final rescueIncident = Incident(
+        id: 'inc-rescue',
+        number: '20261130012',
+        title: '示例桥交通事故抢险救援',
+        status: 'active',
+        createdAt: receivedAt.millisecondsSinceEpoch,
+        lastActivityAt: doneAt.millisecondsSinceEpoch,
+        info: const <String, dynamic>{
+          'location': '示例县示例桥南侧',
+          'specific_type': '抢险救援',
+          'situation': '小客车碰撞护栏，1名驾驶员腿部被卡',
+        },
+      );
+
+      final activeText = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: rescueIncident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: const <Note>[],
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 16, 20),
+      );
+
+      expect(activeText, contains('位于示例县示例桥南侧发生抢险救援警情。'));
+      expect(activeText, contains('目前，消防救援力量正在紧张处置中。'));
+      expect(activeText, contains('目前，事件原因及后续情况正在进一步调查核实中。'));
+      expect(activeText, isNot(contains('起火部位')));
+      expect(activeText, isNot(contains('过火面积')));
+      expect(activeText, isNot(contains('主要燃烧物质')));
+      expect(activeText, isNot(contains('明火已被扑灭')));
+      expect(activeText, isNot(contains('起火原因')));
+
+      final completedText = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: rescueIncident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: <Note>[
+          Note(
+            id: 'n1',
+            text: '破拆车门救出被困驾驶员并移交120，现场已处置完毕。',
+            category: NoteCategory.rescue,
+            createdAt: doneAt.millisecondsSinceEpoch,
+            updatedAt: doneAt.millisecondsSinceEpoch,
+          ),
+        ],
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 16, 50),
+      );
+
+      expect(completedText, contains('经消防救援力量全力处置，16时45分现场已处置完毕。'));
+      expect(completedText, isNot(contains('明火已被扑灭')));
+    });
+
+    test('hazardous_materials 不应被误用为主要燃烧物质', () {
+      final receivedAt = DateTime(2026, 11, 30, 9, 0);
+      final incident = Incident(
+        id: 'inc-hazmat',
+        number: '20261130013',
+        title: '示例化工厂火灾',
+        status: 'active',
+        createdAt: receivedAt.millisecondsSinceEpoch,
+        lastActivityAt: receivedAt.millisecondsSinceEpoch,
+        info: const <String, dynamic>{
+          'location': '示例化工园区',
+          'hazardous_materials': '液氨储罐（邻近区域）',
+        },
+      );
+
+      final text = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: incident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: const <Note>[],
+        unitName: '示例县消防救援大队',
+        generatedAt: DateTime(2026, 11, 30, 9, 15),
+      );
+
+      expect(text, contains('主要燃烧物质为（请填写主要燃烧物质）'));
+      expect(text, isNot(contains('主要燃烧物质为液氨储罐')));
+    });
+
+    test('标点与重复前缀清洗彻底杜绝「。。」「。，」「约约」「位于位于」', () {
+      final receivedAt = DateTime(2026, 11, 30, 11, 0);
+      final incident = Incident(
+        id: 'inc-clean',
+        number: '20261130014',
+        title: '示例仓库火灾',
+        status: 'active',
+        createdAt: receivedAt.millisecondsSinceEpoch,
+        lastActivityAt: receivedAt.millisecondsSinceEpoch,
+        info: const <String, dynamic>{
+          'location': '位于示例路88号。',
+          'fire_part': '为三楼东侧仓库；',
+          'burned_area': '约为50平方米。',
+          'burning_material': '纸箱及塑料制品，',
+          'trapped': '无人员被困。',
+        },
+      );
+
+      final notes = <Note>[
+        Note(
+          id: 'n1',
+          text: '现场安全疏散群众20人。',
+          category: NoteCategory.rescue,
+          createdAt: DateTime(2026, 11, 30, 11, 15).millisecondsSinceEpoch,
+          updatedAt: DateTime(2026, 11, 30, 11, 15).millisecondsSinceEpoch,
+        ),
+      ];
+
+      final text = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: incident,
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: notes,
+        unitName: '示例县消防救援大队。',
+        generatedAt: DateTime(2026, 11, 30, 11, 20),
+      );
+
+      expect(text, contains('位于示例路88号发生火灾。'));
+      expect(text, contains('起火部位为三楼东侧仓库，过火面积约50平方米，主要燃烧物质为纸箱及塑料制品。'));
+      expect(text, contains('据现场初步记录：无人员被困，现场安全疏散群众20人（请最终核实确认人员伤亡及疏散人数）。'));
+      expect(text, isNot(contains('。。')));
+      expect(text, isNot(contains('。，')));
+      expect(text, isNot(contains('约约')));
+      expect(text, isNot(contains('位于位于')));
+    });
+
+    test('异常或多种格式的 received_at 安全解析且不崩溃', () {
+      // 1. 14位 YYYYMMDDHHmmss
+      final compact14 = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: const Incident(
+          id: 'i1',
+          number: '1',
+          status: 'active',
+          createdAt: 0,
+          lastActivityAt: 0,
+          info: <String, dynamic>{'received_at': '20261130142500'},
+        ),
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: const <Note>[],
+        generatedAt: DateTime(2026, 11, 30, 15, 0),
+      );
+      expect(compact14, contains('2026年11月30日14时25分'));
+
+      // 2. 10位秒级时间戳
+      final secTs = DateTime(2026, 11, 30, 10, 5).millisecondsSinceEpoch ~/ 1000;
+      final epoch10 = InfoSubmissionEngine.formatOfficialBulletin(
+        incident: Incident(
+          id: 'i2',
+          number: '2',
+          status: 'active',
+          createdAt: 0,
+          lastActivityAt: 0,
+          info: <String, dynamic>{'received_at': secTs},
+        ),
+        forces: const <IncidentForce>[],
+        entries: const <Entry>[],
+        notes: const <Note>[],
+        generatedAt: DateTime(2026, 11, 30, 15, 0),
+      );
+      expect(epoch10, contains('2026年11月30日10时05分'));
+
+      // 3. 异常值（极小整数、超大溢出整数、非法日期 20260231、乱码字符串）均不崩溃并回退占位符
+      for (final badValue in const <Object>[
+        123,
+        '99999999999999999999',
+        '20260231120000',
+        'not-a-valid-date',
+      ]) {
+        final fallback = InfoSubmissionEngine.formatOfficialBulletin(
+          incident: Incident(
+            id: 'i-bad',
+            number: '3',
+            status: 'active',
+            createdAt: 1, // 非合理纪元 ms
+            lastActivityAt: 1,
+            info: <String, dynamic>{'received_at': badValue},
+          ),
+          forces: const <IncidentForce>[],
+          entries: const <Entry>[],
+          notes: const <Note>[],
+          generatedAt: DateTime(2026, 11, 30, 15, 0),
+        );
+        expect(fallback, contains('（请填写接警时间，如2026年11月30日XX时XX分）'));
+      }
     });
 
     test('正在扑救中且部分字段缺失时生成中文括号提示且不编造数据', () {
@@ -182,44 +459,6 @@ void main() {
         contains('经消防救援力量全力扑救，（请填写明火扑灭时间，如XX时XX分）明火已被扑灭。'),
       );
       expect(text, isNot(contains('正在全力扑救中')));
-    });
-
-    test('能从火场日志文本中提取起火部位、过火面积与主要燃烧物质', () {
-      final receivedAt = DateTime(2026, 11, 30, 14, 0);
-      final incident = Incident(
-        id: 'inc-notes',
-        number: '20261130004',
-        title: '示例小区火灾',
-        status: 'active',
-        createdAt: receivedAt.millisecondsSinceEpoch,
-        lastActivityAt: receivedAt.millisecondsSinceEpoch,
-        info: const <String, dynamic>{
-          'location': '示例小区3栋',
-        },
-      );
-
-      final notes = <Note>[
-        Note(
-          id: 'n1',
-          text: '起火部位为3栋502室阳台，过火面积约15平方米，主要燃烧物质为家具及杂物。',
-          category: NoteCategory.other,
-          createdAt: DateTime(2026, 11, 30, 14, 20).millisecondsSinceEpoch,
-          updatedAt: DateTime(2026, 11, 30, 14, 20).millisecondsSinceEpoch,
-        ),
-      ];
-
-      final text = InfoSubmissionEngine.formatOfficialBulletin(
-        incident: incident,
-        forces: const <IncidentForce>[],
-        entries: const <Entry>[],
-        notes: notes,
-        unitName: '示例县消防救援大队',
-        generatedAt: DateTime(2026, 11, 30, 14, 30),
-      );
-
-      expect(text, contains('起火部位为3栋502室阳台'));
-      expect(text, contains('过火面积约15平方米'));
-      expect(text, contains('主要燃烧物质为家具及杂物'));
     });
 
     test('空警情或最小数据时安全兜底并全部用中文括号提示', () {

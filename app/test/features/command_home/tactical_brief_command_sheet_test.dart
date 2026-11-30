@@ -15,12 +15,14 @@ Widget _wrap(
   Widget child, {
   Brightness brightness = Brightness.light,
   double textScale = 1.0,
+  EdgeInsets viewInsets = EdgeInsets.zero,
 }) {
   return MaterialApp(
     theme: buildCommandTheme(brightness),
     builder: (BuildContext context, Widget? w) => MediaQuery(
       data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(textScale),
+        viewInsets: viewInsets,
         disableAnimations: true,
       ),
       child: w!,
@@ -166,7 +168,7 @@ void main() {
       expect(copied, draftWithPlaceholders);
     });
 
-    testWidgets('重新抓取现场数据：未编辑时直接刷新，已编辑时触发防覆盖二次确认', (
+    testWidgets('重新抓取现场数据：未编辑时直接刷新并展示内联反馈，已编辑时触发防覆盖二次确认', (
       WidgetTester tester,
     ) async {
       var version = 1;
@@ -177,18 +179,24 @@ void main() {
           TacticalBriefCommandSheet(
             briefText: '警情通报 v1：初始草稿。',
             onRegenerate: generate,
+            copiedResetDelay: const Duration(milliseconds: 400),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // 1. 未手动编辑 -> 直接刷新为 v2
+      // 1. 未手动编辑 -> 直接刷新为 v2 并展示内联反馈胶囊（避免被 BottomSheet 遮挡）
       await tester.tap(find.byKey(const Key('info-submission-regenerate-btn')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       final editor = tester.widget<TextField>(
         find.byKey(const Key('info-submission-editor')),
       );
       expect(editor.controller?.text, '警情通报 v2：现场正在扑救中。');
+      expect(find.byKey(const Key('info-submission-regen-notice')), findsOneWidget);
+      expect(find.text('已重新抓取最新现场数据'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('info-submission-regen-notice')), findsNothing);
 
       // 2. 手动编辑后点击重新抓取 -> 弹出覆盖确认 -> 选「保留编辑」
       await tester.enterText(
@@ -209,8 +217,57 @@ void main() {
       await tester.tap(find.byKey(const Key('info-submission-regenerate-btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('info-submission-regen-confirm-btn')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(editor.controller?.text, '警情通报 v3：现场正在扑救中。');
+      expect(find.byKey(const Key('info-submission-regen-notice')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 500));
+    });
+
+    testWidgets('didUpdateWidget 变更 briefText 时安全静默更新且不触发 build 期 setState，已编辑时保留修改', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const TacticalBriefCommandSheet(
+            briefText: '警情通报：版本A（请填写起火部位）',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 未编辑时父组件更新 briefText -> 静默更新且无异常
+      await tester.pumpWidget(
+        _wrap(
+          const TacticalBriefCommandSheet(
+            briefText: '警情通报：版本B，已核实完成。',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final editor = tester.widget<TextField>(
+        find.byKey(const Key('info-submission-editor')),
+      );
+      expect(editor.controller?.text, '警情通报：版本B，已核实完成。');
+      expect(find.text('已核实完毕，可直接复制报送'), findsOneWidget);
+
+      // 手动编辑后再变更 briefText -> 保留用户手动编辑
+      await tester.enterText(
+        find.byKey(const Key('info-submission-editor')),
+        '警情通报：用户手动修改后的内容',
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(
+        _wrap(
+          const TacticalBriefCommandSheet(
+            briefText: '警情通报：版本C',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(editor.controller?.text, '警情通报：用户手动修改后的内容');
     });
 
     testWidgets('自动脱敏过滤正文中的验证码与 token 字段', (WidgetTester tester) async {
@@ -295,7 +352,7 @@ void main() {
       expect(retried, 0);
     });
 
-    testWidgets('360dp @ 130% 昼白与暗曜双主题下信息报送弹窗零溢出', (
+    testWidgets('360dp @ 130% 昼白与暗曜双主题及键盘弹出(viewInsets>0)下零溢出', (
       WidgetTester tester,
     ) async {
       tester.view.physicalSize = const Size(360, 780);
@@ -313,22 +370,28 @@ void main() {
         Brightness.light,
         Brightness.dark,
       ]) {
-        await tester.pumpWidget(
-          _wrap(
-            TacticalBriefCommandSheet(
-              briefText: sampleDraft,
-              onRegenerate: () => sampleDraft,
+        for (final insets in const <EdgeInsets>[
+          EdgeInsets.zero,
+          EdgeInsets.only(bottom: 280),
+        ]) {
+          await tester.pumpWidget(
+            _wrap(
+              TacticalBriefCommandSheet(
+                briefText: sampleDraft,
+                onRegenerate: () => sampleDraft,
+              ),
+              brightness: brightness,
+              textScale: 1.3,
+              viewInsets: insets,
             ),
-            brightness: brightness,
-            textScale: 1.3,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester.takeException(),
-          isNull,
-          reason: '360dp @ 130% $brightness 主题不应发生渲染溢出',
-        );
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '360dp @ 130% $brightness viewInsets=$insets 不应溢出',
+          );
+        }
       }
     });
   });

@@ -73,8 +73,11 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
   late String _lastGeneratedText;
+  bool _suppressTextListener = false;
   bool _copied = false;
+  String? _inlineNotice;
   Timer? _resetTimer;
+  Timer? _noticeTimer;
 
   @override
   void initState() {
@@ -92,7 +95,7 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
       final next = TacticalBriefEngine.sanitizeBriefText(widget.briefText);
       if (!_isEdited) {
         _lastGeneratedText = next;
-        _controller.text = next;
+        _setControllerTextSilently(next);
       }
     }
   }
@@ -100,6 +103,7 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
   @override
   void dispose() {
     _resetTimer?.cancel();
+    _noticeTimer?.cancel();
     _controller
       ..removeListener(_onTextChanged)
       ..dispose();
@@ -112,8 +116,28 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
   int get _placeholderCount =>
       InfoSubmissionEngine.countPlaceholders(_controller.text);
 
+  void _setControllerTextSilently(String text, {bool moveCursorToEnd = false}) {
+    _suppressTextListener = true;
+    try {
+      if (moveCursorToEnd) {
+        _controller.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      } else {
+        _controller.text = text;
+      }
+    } finally {
+      _suppressTextListener = false;
+    }
+  }
+
   void _onTextChanged() {
-    if (!mounted) return;
+    if (_suppressTextListener || !mounted) return;
+    if (_inlineNotice != null) {
+      _noticeTimer?.cancel();
+      _inlineNotice = null;
+    }
     setState(() {});
   }
 
@@ -167,7 +191,11 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
     await writer(sanitized);
     HapticFeedback.mediumImpact();
     if (!mounted) return;
-    setState(() => _copied = true);
+    _noticeTimer?.cancel();
+    setState(() {
+      _copied = true;
+      _inlineNotice = null;
+    });
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
@@ -226,22 +254,18 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
 
     final regenerated = TacticalBriefEngine.sanitizeBriefText(regenerator());
     _lastGeneratedText = regenerated;
-    _controller.value = TextEditingValue(
-      text: regenerated,
-      selection: TextSelection.collapsed(offset: regenerated.length),
-    );
+    _setControllerTextSilently(regenerated, moveCursorToEnd: true);
     HapticFeedback.selectionClick();
     if (!mounted) return;
-    setState(() => _copied = false);
-    ScaffoldMessenger.maybeOf(context)
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('已重新抓取最新现场数据'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    _resetTimer?.cancel();
+    _noticeTimer?.cancel();
+    setState(() {
+      _copied = false;
+      _inlineNotice = '已重新抓取最新现场数据';
+    });
+    _noticeTimer = Timer(widget.copiedResetDelay, () {
+      if (mounted) setState(() => _inlineNotice = null);
+    });
   }
 
   @override
@@ -298,6 +322,13 @@ class _TacticalBriefCommandSheetState extends State<TacticalBriefCommandSheet> {
                   status: DsStatus.neutral,
                   icon: DsIcons.edit,
                   label: '已手动编辑',
+                ),
+              if (_inlineNotice != null)
+                StatusPill(
+                  key: const Key('info-submission-regen-notice'),
+                  status: DsStatus.safe,
+                  icon: DsIcons.checkCircleFill,
+                  label: _inlineNotice!,
                 ),
             ],
           ),
