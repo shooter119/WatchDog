@@ -451,7 +451,7 @@ async function bootstrap() {
         data.content?.maps || [],
         data.attachments || [],
         (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/panorama.jpg${query}`,
-        (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/page-1.jpg${query}`,
+        (attId) => `/api/key-sites/${encodeURIComponent(siteId)}/versions/${encodeURIComponent(ver)}/attachments/${encodeURIComponent(attId)}/pages/1.jpg${query}`,
       );
     } else {
       const response = await fetch(`/api/admin/key-sites/${encodeURIComponent(siteId)}`, {
@@ -471,7 +471,7 @@ async function bootstrap() {
         data.draft?.content?.maps || [],
         data.attachments || [],
         (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/panorama.jpg`,
-        (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/page-1.jpg`,
+        (attId) => `/api/admin/key-sites/${encodeURIComponent(siteId)}/attachments/${encodeURIComponent(attId)}/pages/1.jpg`,
       );
     }
 

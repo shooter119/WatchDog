@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../design_system/design_system.dart';
+import '../data/models/key_site_panorama.dart';
 import '../data/models/key_site_schema.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_document_page.dart';
 import 'key_site_entry_cards.dart';
 import 'key_site_gate.dart';
+import 'key_site_panorama_page.dart';
 import 'key_site_tactical_helpers.dart';
 
 /// 重点单位模块详情页（作战信息卡 / 地图 / 应急预案 / 实战联系人 / 危险品与仓储）。
@@ -272,6 +274,27 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
       (a) => a['id'] == source.attachmentId,
     );
     final attachment = attachments.isEmpty ? null : attachments.first;
+    if (attachment != null && isKeySitePanoramaAttachment(attachment)) {
+      final sceneLabel = source.paragraph.trim();
+      return CommandButton(
+        key: ValueKey<String>('key-site-pano-btn-${source.attachmentId}'),
+        label: sceneLabel.isEmpty ? '查看 360° 全景' : '查看 360° 全景 · $sceneLabel',
+        icon: DsIcons.compass,
+        variant: CommandButtonVariant.primary,
+        size: CommandButtonSize.standard,
+        onPressed: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => KeySitePanoramaPage(
+              gateway: widget.gateway,
+              site: widget.site,
+              initialAttachmentId: source.attachmentId,
+              incidentId: widget.incidentId,
+            ),
+          ),
+        ),
+      );
+    }
     return CommandButton(
       label: '查看地图',
       icon: DsIcons.toolSceneMap,

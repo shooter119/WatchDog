@@ -442,6 +442,11 @@ test('前端 ES 模块纯函数：出处保留、地图互斥、危化品无兜�
   assert.equal(scenes[0].width, 8192);
   assert.equal(scenes[1].attachmentId, 'p2');
 
+  // 5b. Pano fallback URLs MUST match /pages/1.jpg route (not /page-1.jpg)
+  const panoMainSource = fs.readFileSync(path.join(adminDir, 'js', 'pano', 'main.js'), 'utf8');
+  assert.doesNotMatch(panoMainSource, /\/page-1\.jpg/);
+  assert.match(panoMainSource, /\/pages\/1\.jpg/);
+
   // 6. SessionStorage draft-store save/load/revision-mismatch/clear
   const mem = new Map();
   globalThis.sessionStorage = {

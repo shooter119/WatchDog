@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../design_system/design_system.dart';
+import '../data/models/key_site_panorama.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_gate.dart';
 import 'key_site_module_page.dart';
+import 'key_site_panorama_page.dart';
 import 'key_site_tactical_helpers.dart';
 
 /// 重点单位详情页：通过 [KeySiteGate] 受保护读取指定或最新版本，记录最近查看，展示作战速览并导航至五大资料模块。
@@ -110,6 +112,18 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
                 ),
               );
             },
+            onOpenPanorama: () {
+              Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => KeySitePanoramaPage(
+                    gateway: widget.gateway,
+                    site: site,
+                    incidentId: widget.incidentId,
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
@@ -123,10 +137,12 @@ class KeySiteDetailContent extends StatelessWidget {
     super.key,
     required this.site,
     required this.onOpenModule,
+    this.onOpenPanorama,
   });
 
   final KeySiteVersion site;
   final ValueChanged<String> onOpenModule;
+  final VoidCallback? onOpenPanorama;
 
   String _formatPublishedAt(int millis) {
     if (millis <= 0) return '未知时间';
@@ -150,6 +166,7 @@ class KeySiteDetailContent extends StatelessWidget {
     final district = site.profile['district']?.toString().trim() ?? '';
     final siteType = site.profile['site_type']?.toString().trim() ?? '';
     final snapshot = extractTacticalSnapshot(site);
+    final panoramas = extractKeySitePanoramas(site);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -254,6 +271,13 @@ class KeySiteDetailContent extends StatelessWidget {
         if (snapshot.hasQuickBrief) ...<Widget>[
           const SizedBox(height: DsSpacing.md),
           KeySiteQuickBriefCard(snapshot: snapshot),
+        ],
+        if (panoramas.isNotEmpty) ...<Widget>[
+          const SizedBox(height: DsSpacing.md),
+          _KeySitePanoramaEntryCard(
+            scenes: panoramas,
+            onTap: onOpenPanorama ?? () => onOpenModule('maps'),
+          ),
         ],
         const SizedBox(height: DsSpacing.md),
         Padding(
@@ -376,6 +400,96 @@ class _ModuleTile extends StatelessWidget {
                   color: colors.textTertiary,
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KeySitePanoramaEntryCard extends StatelessWidget {
+  const _KeySitePanoramaEntryCard({
+    required this.scenes,
+    required this.onTap,
+  });
+
+  final List<KeySitePanoramaScene> scenes;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final colors = ds.colors;
+    final typo = ds.typography;
+    final firstLabel = scenes.first.label;
+    final subtitle = scenes.length == 1
+        ? '$firstLabel · 支持 360° 拖拽缩放与全屏查看'
+        : '$firstLabel 等 ${scenes.length} 个机位 · 支持多机位切换与全屏查看';
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: DsSizes.primaryAction),
+      child: SurfaceCard(
+        key: const ValueKey<String>('key-site-panorama-entry-card'),
+        level: DsSurfaceLevel.outlined,
+        padding: DsSpacing.cardAll,
+        onTap: onTap,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: colors.brand.withValues(alpha: 0.12),
+                borderRadius: DsRadius.borderMd,
+              ),
+              child: Icon(
+                DsIcons.compass,
+                size: DsSizes.iconMd,
+                color: colors.brandText,
+              ),
+            ),
+            const SizedBox(width: DsSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Wrap(
+                    spacing: DsSpacing.xs,
+                    runSpacing: DsSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        '360° 全景漫游',
+                        style: typo.title.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      StatusPill(
+                        status: DsStatus.neutral,
+                        icon: DsIcons.compass,
+                        label: '${scenes.length} 个机位',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: DsSpacing.xs),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.caption.copyWith(color: colors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: DsSpacing.sm),
+            Icon(
+              DsIcons.chevronRight,
+              size: DsSizes.iconMd,
+              color: colors.textTertiary,
             ),
           ],
         ),
