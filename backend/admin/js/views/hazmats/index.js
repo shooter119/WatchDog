@@ -346,11 +346,12 @@ export function createHazmatsView() {
         if (item.matched_alias) {
           aliasNodes.push(el('span', { className: 'alias-hit-tag' }, `命中：${item.matched_alias}`));
         }
-        aliases.filter((a) => a !== item.matched_alias).slice(0, 3).forEach((a) => {
+        const remainingAliases = aliases.filter((a) => a !== item.matched_alias);
+        remainingAliases.slice(0, 3).forEach((a) => {
           aliasNodes.push(el('span', { className: 'alias-tag' }, a));
         });
-        if (aliases.length > 3) {
-          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${aliases.length - 3}`));
+        if (remainingAliases.length > 3) {
+          aliasNodes.push(el('span', { className: 'alias-tag' }, `+${remainingAliases.length - 3}`));
         }
 
         const codeParts = [];
