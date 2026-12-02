@@ -9,6 +9,7 @@ import 'package:watchdog/features/key_sites/data/models/key_sites.dart';
 import 'package:watchdog/features/key_sites/ui/key_site_detail_page.dart';
 import 'package:watchdog/features/key_sites/ui/key_site_gate.dart';
 import 'package:watchdog/features/key_sites/ui/key_site_module_page.dart';
+import 'package:watchdog/features/key_sites/ui/key_site_panorama_list_page.dart';
 import 'package:watchdog/features/key_sites/ui/key_site_panorama_page.dart';
 import 'package:watchdog/services/key_site_recents.dart';
 
@@ -16,6 +17,7 @@ KeySiteVersion _siteWithPanoramas({
   bool includePanoramas = true,
   bool includeFlatMap = false,
   bool includeProcessingPano = false,
+  bool includeMixedMapEntry = false,
 }) {
   return KeySiteVersion(
     siteId: 'site-360',
@@ -69,6 +71,18 @@ KeySiteVersion _siteWithPanoramas({
             title: '厂区总平面图',
             sources: <KeySiteSource>[
               KeySiteSource(attachmentId: 'flat-1', page: 1),
+            ],
+          ),
+        if (includeMixedMapEntry)
+          const KeySiteEntry(
+            title: '综合平面与航拍图集',
+            sources: <KeySiteSource>[
+              KeySiteSource(attachmentId: 'flat-1', page: 1),
+              KeySiteSource(
+                attachmentId: 'pano-1',
+                page: 1,
+                paragraph: '北门机位',
+              ),
             ],
           ),
       ],
@@ -226,9 +240,27 @@ void main() {
       expect(scenes.length, 2);
       expect(scenes[0].attachmentId, 'pano-1');
       expect(scenes[0].label, '北门机位');
+      expect(scenes[0].groupTitle, '厂区航拍全景漫游');
       expect(scenes[0].width, 8192);
+      expect(scenes[0].resolutionLabel, '8192×4096');
+      expect(scenes[0].isReady, isTrue);
       expect(scenes[1].attachmentId, 'pano-2');
       expect(scenes[1].label, '罐区东侧');
+
+      final allScenes = extractKeySitePanoramas(site, includeUnavailable: true);
+      expect(allScenes.length, 4);
+      expect(allScenes[2].attachmentId, 'pano-processing');
+      expect(allScenes[2].isProcessing, isTrue);
+      expect(allScenes[2].isReady, isFalse);
+      expect(allScenes[3].attachmentId, 'pano-failed');
+      expect(allScenes[3].isFailed, isTrue);
+      expect(allScenes[3].isReady, isFalse);
+
+      // 仅关联全景附件的地图条目可被精准识别过滤
+      final mapEntries = site.content['maps']!;
+      expect(isKeySitePanoramaOnlyMapEntry(site, mapEntries[0]), isTrue);
+      expect(isKeySitePanoramaOnlyMapEntry(site, mapEntries[1]), isTrue);
+      expect(isKeySitePanoramaOnlyMapEntry(site, mapEntries[2]), isFalse);
     });
 
     test('防御性解析字符串宽高、拒绝空串/0 假值 panorama、支持孤立全景与显式 :443/:80 端口规范化', () {
@@ -350,16 +382,21 @@ void main() {
     });
   });
 
-  group('详情页与地图模块页 360° 全景入口展示', () {
-    testWidgets('有 360° 全景时详情页展示快捷入口卡片，无全景时自动隐藏', (tester) async {
+  group('详情页独立小图标入口、地图模块去全景化与多影像选择清单页', () {
+    testWidgets('详情页移除顶部宽卡片，在模块网格以一致小图标展示「360° 全景」及数量，地图计数排除纯全景条目', (
+      tester,
+    ) async {
       var opened = false;
-      final withPano = _siteWithPanoramas(includePanoramas: true);
+      final withPanoOnly = _siteWithPanoramas(
+        includePanoramas: true,
+        includeFlatMap: false,
+      );
 
       await tester.pumpWidget(
         _wrap(
           Scaffold(
             body: KeySiteDetailContent(
-              site: withPano,
+              site: withPanoOnly,
               onOpenModule: (_) {},
               onOpenPanorama: () => opened = true,
             ),
@@ -368,25 +405,53 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final card = find.byKey(
-        const ValueKey<String>('key-site-panorama-entry-card'),
+      // 顶部独立宽横幅卡片已彻底移除
+      expect(
+        find.byKey(const ValueKey<String>('key-site-panorama-entry-card')),
+        findsNothing,
       );
-      expect(card, findsOneWidget);
-      expect(find.text('360° 全景漫游'), findsOneWidget);
-      expect(find.text('2 个机位'), findsOneWidget);
-      expect(tester.getSize(card).height, greaterThanOrEqualTo(56));
+      expect(find.text('360° 全景漫游'), findsNothing);
 
-      await tester.tap(card);
+      // 模块网格内以一致小图标呈现「360° 全景」
+      final panoTile = find.byKey(
+        const ValueKey<String>('key-site-module-panorama'),
+      );
+      final mapsTile = find.byKey(
+        const ValueKey<String>('key-site-module-maps'),
+      );
+      expect(panoTile, findsOneWidget);
+      expect(mapsTile, findsOneWidget);
+      expect(
+        find.descendant(of: panoTile, matching: find.text('360° 全景')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panoTile, matching: find.text('2 个全景影像')),
+        findsOneWidget,
+      );
+      // 地图模块仅含全景条目时，计数为 0（显示「暂无资料」）
+      expect(
+        find.descendant(of: mapsTile, matching: find.text('暂无资料')),
+        findsOneWidget,
+      );
+      // 尺寸与同网格其他模块完全一致
+      expect(tester.getSize(panoTile).width, closeTo(tester.getSize(mapsTile).width, 0.5));
+      expect(tester.getSize(panoTile).height, greaterThanOrEqualTo(76));
+
+      await tester.tap(panoTile);
       await tester.pump();
       expect(opened, isTrue);
 
-      // 无全景数据时隐藏入口
-      final withoutPano = _siteWithPanoramas(includePanoramas: false);
+      // 含 1 张平面图 + 0 张全景时：地图显示 1 项，360° 全景显示暂无资料（与空模块一致）
+      final flatOnly = _siteWithPanoramas(
+        includePanoramas: false,
+        includeFlatMap: true,
+      );
       await tester.pumpWidget(
         _wrap(
           Scaffold(
             body: KeySiteDetailContent(
-              site: withoutPano,
+              site: flatOnly,
               onOpenModule: (_) {},
               onOpenPanorama: () {},
             ),
@@ -394,13 +459,54 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(card, findsNothing);
+      expect(
+        find.descendant(of: mapsTile, matching: find.text('1 项已核对资料')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: panoTile, matching: find.text('暂无资料')),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('地图模块页区分已就绪全景、处理中/失败全景禁用态与平面地图', (tester) async {
+    testWidgets('地图模块页完全移除 360° 全景入口与纯全景条目，仅保留平面图查看按钮', (
+      tester,
+    ) async {
       final site = _siteWithPanoramas(
         includePanoramas: true,
         includeFlatMap: true,
+        includeProcessingPano: true,
+        includeMixedMapEntry: true,
+      );
+      final harness = _PanoHarness(site: site);
+      addTearDown(harness.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          KeySiteModulePage(
+            gateway: harness.gateway,
+            site: site,
+            module: 'maps',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 纯全景条目与所有 360° 全景按钮均不再出现
+      expect(find.textContaining('360° 全景'), findsNothing);
+      expect(find.text('厂区航拍全景漫游'), findsNothing);
+      expect(find.text('新建航拍全景'), findsNothing);
+      // 平面地图与混合条目中的平面图按钮正常保留（共 2 个「查看地图」）
+      expect(find.text('厂区总平面图'), findsOneWidget);
+      expect(find.text('综合平面与航拍图集'), findsOneWidget);
+      expect(find.text('查看地图'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('地图模块仅含 360° 全景且无平面图时正常显示空态', (tester) async {
+      final site = _siteWithPanoramas(
+        includePanoramas: true,
+        includeFlatMap: false,
         includeProcessingPano: true,
       );
       final harness = _PanoHarness(site: site);
@@ -417,22 +523,169 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('查看 360° 全景 · 北门机位'), findsOneWidget);
-      expect(find.text('查看 360° 全景 · 罐区东侧'), findsOneWidget);
-      expect(find.text('360° 全景处理中 · 南门机位'), findsOneWidget);
-      expect(find.text('360° 全景处理失败 · 西侧机位'), findsOneWidget);
-      // 仅平面地图条目渲染「查看地图」，处理中/失败全景绝不误降级为平面地图
-      expect(find.text('查看地图'), findsOneWidget);
-
-      final pendingBtn = tester.widget<CommandButton>(
-        find.byKey(const ValueKey<String>('key-site-pano-pending-btn-pano-processing')),
-      );
-      expect(pendingBtn.enabled, isFalse);
-      expect(pendingBtn.onPressed, isNull);
+      expect(find.text('暂无资料'), findsOneWidget);
+      expect(find.textContaining('360° 全景'), findsNothing);
+      expect(find.text('查看地图'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('360dp @ 130% 字体缩放双主题下全景入口卡片零溢出', (tester) async {
+    testWidgets('点击「360° 全景」小图标进入多影像选择清单，点选指定影像以对应 initialAttachmentId 打开', (
+      tester,
+    ) async {
+      final site = _siteWithPanoramas(
+        includePanoramas: true,
+        includeFlatMap: true,
+        includeProcessingPano: true,
+      );
+      final harness = _PanoHarness(site: site);
+      addTearDown(harness.dispose);
+
+      KeySitePanoramaSurfaceController? capturedCtrl;
+      var readyFired = false;
+
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => Scaffold(
+              body: KeySiteDetailContent(
+                site: site,
+                onOpenModule: (_) {},
+                onOpenPanorama: () {
+                  Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => KeySitePanoramaListPage(
+                        gateway: harness.gateway,
+                        site: site,
+                        incidentId: 'inc-88',
+                        panoramaSurfaceBuilder: (ctx, ctrl, onReady, onBridge) {
+                          capturedCtrl = ctrl;
+                          ctrl.attach(
+                            onLoadUrl: (_, __) async {},
+                            onReload: () async {},
+                          );
+                          if (!readyFired) {
+                            readyFired = true;
+                            WidgetsBinding.instance.addPostFrameCallback(
+                              (_) => onReady(),
+                            );
+                          }
+                          return const ColoredBox(
+                            key: ValueKey<String>('fake-pano-surface-from-list'),
+                            color: Colors.black,
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 从详情页点击「360° 全景」模块小图标进入清单页
+      await tester.tap(
+        find.byKey(const ValueKey<String>('key-site-module-panorama')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('360° 全景影像'), findsOneWidget);
+      expect(find.text('北门机位'), findsOneWidget);
+      expect(find.text('罐区东侧'), findsOneWidget);
+      expect(find.text('南门机位'), findsOneWidget);
+      expect(find.text('西侧机位'), findsOneWidget);
+      expect(find.text('8192×4096'), findsOneWidget);
+      expect(find.text('4096×2048'), findsOneWidget);
+      expect(find.text('可查看'), findsNWidgets(2));
+      expect(find.text('处理中'), findsOneWidget);
+      expect(find.text('处理失败'), findsOneWidget);
+
+      // 点选处理中/失败项不发生跳转与崩溃
+      await tester.tap(
+        find.byKey(const ValueKey<String>('key-site-pano-item-pano-processing')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('fake-pano-surface-from-list')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('key-site-pano-item-pano-failed')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('fake-pano-surface-from-list')),
+        findsNothing,
+      );
+
+      // 点选第 2 条已就绪影像「罐区东侧」，进入 KeySitePanoramaPage 并定位至 pano-2
+      await tester.tap(
+        find.byKey(const ValueKey<String>('key-site-pano-item-pano-2')),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey<String>('fake-pano-surface-from-list')),
+        findsOneWidget,
+      );
+      expect(capturedCtrl?.lastLoadedUrl, contains('attachmentId=pano-2'));
+      expect(capturedCtrl?.lastLoadedUrl, contains('incidentId=inc-88'));
+      expect(capturedCtrl?.lastAllowedOrigin, 'https://api.example.test');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('全景影像选择清单页支持空态展示与 KeySiteGate 撤权即时销毁', (
+      tester,
+    ) async {
+      final emptySite = _siteWithPanoramas(
+        includePanoramas: false,
+        includeFlatMap: true,
+      );
+      final emptyHarness = _PanoHarness(site: emptySite);
+      addTearDown(emptyHarness.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          KeySitePanoramaListPage(
+            gateway: emptyHarness.gateway,
+            site: emptySite,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('暂无 360° 全景影像'), findsOneWidget);
+
+      // 有全景时触发撤权，清单页立即销毁
+      final fullSite = _siteWithPanoramas(includePanoramas: true);
+      final authHarness = _PanoHarness(site: fullSite);
+      addTearDown(authHarness.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          KeySitePanoramaListPage(
+            gateway: authHarness.gateway,
+            site: fullSite,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('北门机位'), findsOneWidget);
+
+      authHarness.revoke();
+      await tester.pumpAndSettle();
+      expect(find.text('北门机位'), findsNothing);
+      expect(find.textContaining('仅已认证'), findsOneWidget);
+    });
+
+    testWidgets('360dp @ 130% 字体缩放双主题下详情页小图标网格与全景清单页零溢出', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(360, 760);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -440,7 +693,14 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final site = _siteWithPanoramas(includePanoramas: true);
+      final site = _siteWithPanoramas(
+        includePanoramas: true,
+        includeFlatMap: true,
+        includeProcessingPano: true,
+      );
+      final harness = _PanoHarness(site: site);
+      addTearDown(harness.dispose);
+
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(
           _wrap(
@@ -456,7 +716,22 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('360° 全景漫游'), findsOneWidget);
+        expect(find.text('360° 全景'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(
+          _wrap(
+            KeySitePanoramaListPage(
+              gateway: harness.gateway,
+              site: site,
+            ),
+            brightness: brightness,
+            textScale: 1.3,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('360° 全景影像'), findsOneWidget);
+        expect(find.text('北门机位'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
     });

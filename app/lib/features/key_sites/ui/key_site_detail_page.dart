@@ -7,7 +7,7 @@ import '../data/models/key_site_panorama.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_gate.dart';
 import 'key_site_module_page.dart';
-import 'key_site_panorama_page.dart';
+import 'key_site_panorama_list_page.dart';
 import 'key_site_tactical_helpers.dart';
 
 /// 重点单位详情页：通过 [KeySiteGate] 受保护读取指定或最新版本，记录最近查看，展示作战速览并导航至五大资料模块。
@@ -116,7 +116,7 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
               Navigator.push<void>(
                 context,
                 MaterialPageRoute<void>(
-                  builder: (_) => KeySitePanoramaPage(
+                  builder: (_) => KeySitePanoramaListPage(
                     gateway: widget.gateway,
                     site: site,
                     incidentId: widget.incidentId,
@@ -155,6 +155,10 @@ class KeySiteDetailContent extends StatelessWidget {
   int _meaningfulCount(String moduleKey) {
     return (site.content[moduleKey] ?? const <KeySiteEntry>[])
         .where(isKeySiteEntryMeaningful)
+        .where(
+          (e) =>
+              moduleKey != 'maps' || !isKeySitePanoramaOnlyMapEntry(site, e),
+        )
         .length;
   }
 
@@ -272,13 +276,6 @@ class KeySiteDetailContent extends StatelessWidget {
           const SizedBox(height: DsSpacing.md),
           KeySiteQuickBriefCard(snapshot: snapshot),
         ],
-        if (panoramas.isNotEmpty) ...<Widget>[
-          const SizedBox(height: DsSpacing.md),
-          _KeySitePanoramaEntryCard(
-            scenes: panoramas,
-            onTap: onOpenPanorama ?? () => onOpenModule('maps'),
-          ),
-        ],
         const SizedBox(height: DsSpacing.md),
         Padding(
           padding: const EdgeInsets.only(bottom: DsSpacing.sm),
@@ -309,6 +306,16 @@ class KeySiteDetailContent extends StatelessWidget {
                       onTap: () => onOpenModule(module.key),
                     ),
                   ),
+                SizedBox(
+                  width: itemWidth,
+                  child: _ModuleTile(
+                    moduleKey: 'panorama',
+                    title: '360° 全景',
+                    itemCount: panoramas.length,
+                    countSuffix: '个全景影像',
+                    onTap: onOpenPanorama ?? () {},
+                  ),
+                ),
               ],
             );
           },
@@ -324,12 +331,14 @@ class _ModuleTile extends StatelessWidget {
     required this.title,
     required this.itemCount,
     required this.onTap,
+    this.countSuffix = '项已核对资料',
   });
 
   final String moduleKey;
   final String title;
   final int itemCount;
   final VoidCallback onTap;
+  final String countSuffix;
 
   @override
   Widget build(BuildContext context) {
@@ -385,7 +394,7 @@ class _ModuleTile extends StatelessWidget {
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    isEmpty ? '暂无资料' : '$itemCount 项已核对资料',
+                    isEmpty ? '暂无资料' : '$itemCount $countSuffix',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: typo.captionTabular.copyWith(
@@ -400,96 +409,6 @@ class _ModuleTile extends StatelessWidget {
                   color: colors.textTertiary,
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _KeySitePanoramaEntryCard extends StatelessWidget {
-  const _KeySitePanoramaEntryCard({
-    required this.scenes,
-    required this.onTap,
-  });
-
-  final List<KeySitePanoramaScene> scenes;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    final colors = ds.colors;
-    final typo = ds.typography;
-    final firstLabel = scenes.first.label;
-    final subtitle = scenes.length == 1
-        ? '$firstLabel · 支持 360° 拖拽缩放与全屏查看'
-        : '$firstLabel 等 ${scenes.length} 个机位 · 支持多机位切换与全屏查看';
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: DsSizes.primaryAction),
-      child: SurfaceCard(
-        key: const ValueKey<String>('key-site-panorama-entry-card'),
-        level: DsSurfaceLevel.outlined,
-        padding: DsSpacing.cardAll,
-        onTap: onTap,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.brand.withValues(alpha: 0.12),
-                borderRadius: DsRadius.borderMd,
-              ),
-              child: Icon(
-                DsIcons.compass,
-                size: DsSizes.iconMd,
-                color: colors.brandText,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Wrap(
-                    spacing: DsSpacing.xs,
-                    runSpacing: DsSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      Text(
-                        '360° 全景漫游',
-                        style: typo.title.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      StatusPill(
-                        status: DsStatus.neutral,
-                        icon: DsIcons.compass,
-                        label: '${scenes.length} 个机位',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: DsSpacing.xs),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: typo.caption.copyWith(color: colors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: DsSpacing.sm),
-            Icon(
-              DsIcons.chevronRight,
-              size: DsSizes.iconMd,
-              color: colors.textTertiary,
             ),
           ],
         ),
