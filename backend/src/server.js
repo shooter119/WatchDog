@@ -29,8 +29,14 @@ const {
 } = require('./external-incident-organizer');
 const {
   computeExternalDetailSyncPatch,
+  computeExternalForceSyncPlan,
   findNewDispatchedForces,
 } = require('./external-incident-sync');
+const {
+  cleanStationName,
+  isValidFireStationName,
+  canonicalStationKey,
+} = require('./station-name-normalizer');
 
 // PostgreSQL 初始化是网络依赖，不能阻塞端口监听等待完成；探活在初始化期间
 // 仍可返回数据库状态，便于任意支持长连接的平台进行编排。
@@ -2088,28 +2094,123 @@ async function syncSingleActiveIncidentFromExternal(matched, item, existingDetai
     }
 
     let forcesAdded = 0;
+    let forcesUpdated = 0;
     const upstreamForces = Array.isArray(item.dispatched_forces) ? item.dispatched_forces : [];
     if (upstreamForces.length > 0) {
+      const effectiveDetailData = patch.changed ? patch.nextData : (detailRow?.data || {});
+      const districtHint = item.district_name || effectiveDetailData.administrative_area || '';
+      const brigadeHint = item.brigade_name || '';
+      const dismissedForceKeys = Array.isArray(effectiveDetailData._dismissed_force_keys)
+        ? effectiveDetailData._dismissed_force_keys
+        : [];
       const existingForces = await db.listIncidentForces(matched.id);
-      const newForces = findNewDispatchedForces(existingForces, upstreamForces);
-      if (newForces.length > 0) {
+
+      let stationMatcher = null;
+      if (syncSupported() && matched.unit_id) {
+        try {
+          const importRepo = require('./incident-import-repository');
+          const matchedList = await importRepo.matchForces(
+            matched.unit_id,
+            matched.id,
+            upstreamForces,
+            { districtHint, brigadeHint },
+          );
+          const matchByCanon = new Map();
+          for (const m of matchedList) {
+            const cKey = canonicalStationKey(m.station_name, { districtHint, brigadeHint });
+            if (cKey && (m.station_id || m.unit_station_id || m.matched_name)) {
+              matchByCanon.set(cKey, {
+                station_id: m.station_id || null,
+                unit_station_id: m.unit_station_id || null,
+                matched_name: m.match === 'unit' || m.match === 'system' ? m.matched_name : null,
+              });
+            }
+          }
+          stationMatcher = (_name, key) => matchByCanon.get(key) || null;
+        } catch (err) {
+          logger.warn(`[PoliceApiService] matchForces during sync skipped: ${err.message}`);
+        }
+      }
+
+      const plan = computeExternalForceSyncPlan(existingForces, upstreamForces, {
+        districtHint,
+        brigadeHint,
+        dismissedForceKeys,
+        stationMatcher,
+      });
+
+      if (plan.toInsert.length > 0) {
         await registerClaimedDispatchedForces({
           incidentId: matched.id,
           unitId: matched.unit_id || null,
-          forces: newForces,
+          forces: plan.toInsert,
           device: 'police_api_sync',
           actorName: '接警动态同步',
           opId: null,
           now,
+          districtHint,
+          brigadeHint,
         });
-        forcesAdded = newForces.length;
+        forcesAdded = plan.toInsert.length;
+      }
+
+      for (const u of plan.toUpdate) {
+        const forceArgs = {
+          id: u.id,
+          updateOnly: true,
+          incidentId: matched.id,
+          stationId: u.station_id,
+          unitStationId: u.unit_station_id,
+          stationName: u.station_name,
+          vehicleCount: u.vehicle_count,
+          personnelCount: u.personnel_count,
+          vehicleCountKnown: u.vehicle_count_known,
+          personnelCountKnown: u.personnel_count_known,
+          deploymentStatus: u.deployment_status,
+          informationSource: 'external_sync',
+          expectedVersion: u.expected_version,
+        };
+        const forceEventArgs = {
+          incidentId: matched.id,
+          type: 'force_updated',
+          occurredAt: now,
+          recordedAt: now,
+          actorDeviceId: 'police_api_sync',
+          actorName: '接警动态同步',
+          source: 'online',
+          clientOpId: null,
+          payload: {
+            force_id: u.id,
+            station_name: u.station_name,
+            vehicle_count: u.vehicle_count,
+            vehicle_count_known: u.vehicle_count_known,
+            personnel_count: u.personnel_count,
+            personnel_count_known: u.personnel_count_known,
+            before: {
+              station_name: u.existing.station_name,
+              vehicle_count: u.existing.vehicle_count,
+              personnel_count: u.existing.personnel_count,
+            },
+          },
+        };
+        try {
+          if (typeof db.upsertIncidentForceWithEvent === 'function') {
+            await db.upsertIncidentForceWithEvent({ force: forceArgs, event: forceEventArgs, activityAt: now });
+          } else {
+            await db.upsertIncidentForce(forceArgs);
+            await db.appendIncidentEvent(forceEventArgs);
+          }
+          forcesUpdated++;
+        } catch (err) {
+          logger.warn(`[PoliceApiService] auto-update force "${u.station_name}" skipped: ${err.message}`);
+        }
       }
     }
 
-    return { changed: patch.changed, changedFields: patch.changedFields, forcesAdded };
+    return { changed: patch.changed, changedFields: patch.changedFields, forcesAdded, forcesUpdated };
   } catch (err) {
     logger.warn(`[PoliceApiService] Failed to sync external updates for ${matched.id}: ${err.message}`);
-    return { changed: false, forcesAdded: 0 };
+    return { changed: false, forcesAdded: 0, forcesUpdated: 0 };
   } finally {
     syncingExternalIncidentIds.delete(matched.id);
   }
@@ -2117,10 +2218,10 @@ async function syncSingleActiveIncidentFromExternal(matched, item, existingDetai
 
 async function syncActiveIncidentsFromExternal(organizedList, { unitId = null } = {}) {
   const list = Array.isArray(organizedList) ? organizedList : [];
-  if (list.length === 0) return { synced: 0, updated: 0, forcesAdded: 0 };
+  if (list.length === 0) return { synced: 0, updated: 0, forcesAdded: 0, forcesUpdated: 0 };
 
   const activeIncidents = await db.listIncidents('active', { unitId: unitId || null, limit: 100, offset: 0 });
-  if (activeIncidents.length === 0) return { synced: 0, updated: 0, forcesAdded: 0 };
+  if (activeIncidents.length === 0) return { synced: 0, updated: 0, forcesAdded: 0, forcesUpdated: 0 };
 
   let batchDetailsMap = null;
   if (syncSupported()) {
@@ -2145,6 +2246,7 @@ async function syncActiveIncidentsFromExternal(organizedList, { unitId = null } 
   let synced = 0;
   let updated = 0;
   let forcesAdded = 0;
+  let forcesUpdated = 0;
   for (const incident of activeIncidents) {
     let detailRow = null;
     if (syncSupported() && incident.unit_id) {
@@ -2169,9 +2271,10 @@ async function syncActiveIncidentsFromExternal(organizedList, { unitId = null } 
     const res = await syncSingleActiveIncidentFromExternal(incident, matchedItem, detailRow);
     if (res.changed) updated++;
     forcesAdded += res.forcesAdded || 0;
+    forcesUpdated += res.forcesUpdated || 0;
   }
 
-  return { synced, updated, forcesAdded };
+  return { synced, updated, forcesAdded, forcesUpdated };
 }
 
 // 获取外部官方派警列表（原始全量融合 + AI重组缓存），并标记认领状态
@@ -2255,45 +2358,83 @@ app.post('/api/external-incidents/reorganize', async (req, res, next) => {
   }
 });
 
-async function registerClaimedDispatchedForces({ incidentId, unitId, forces = [], device, actorName: name, opId, now }) {
+async function registerClaimedDispatchedForces({
+  incidentId,
+  unitId,
+  forces = [],
+  device,
+  actorName: name,
+  opId,
+  now,
+  districtHint = '',
+  brigadeHint = '',
+}) {
   if (!Array.isArray(forces) || forces.length === 0) return;
+  const hints = { districtHint, brigadeHint };
+
+  // 先清洗站名、拦截伪站名/0车0人非队站并按 canonicalStationKey 去重
+  const cleanedForces = [];
+  const dedupedKeys = new Set();
+  for (const item of forces) {
+    const cleanedName = cleanStationName(item?.station_name);
+    const hasVehicle = Number.isInteger(item?.vehicle_count) && item.vehicle_count >= 0;
+    const hasPersonnel = Number.isInteger(item?.personnel_count) && item.personnel_count >= 0;
+    if (!isValidFireStationName(cleanedName, {
+      vehicleCount: hasVehicle ? item.vehicle_count : null,
+      personnelCount: hasPersonnel ? item.personnel_count : null,
+    })) {
+      continue;
+    }
+    const canonKey = canonicalStationKey(cleanedName, hints) || normalizeStationName(cleanedName);
+    if (!canonKey || dedupedKeys.has(canonKey)) continue;
+    dedupedKeys.add(canonKey);
+    cleanedForces.push({
+      ...item,
+      station_name: cleanedName,
+      _canon_key: canonKey,
+    });
+  }
+  if (cleanedForces.length === 0) return;
+
   let matchesByKey = new Map();
   if (syncSupported() && unitId) {
     try {
       const importRepo = require('./incident-import-repository');
-      const matched = await importRepo.matchForces(unitId, incidentId, forces);
+      const matched = await importRepo.matchForces(unitId, incidentId, cleanedForces, hints);
       for (const item of matched) {
-        matchesByKey.set(normalizeStationName(item.station_name), item);
+        const k = canonicalStationKey(item.station_name, hints) || normalizeStationName(item.station_name);
+        if (k) matchesByKey.set(k, item);
       }
     } catch (err) {
       logger.warn(`[ClaimExternal] matchForces skipped: ${err.message}`);
     }
   }
 
-  const seen = new Set();
-  for (let idx = 0; idx < forces.length; idx++) {
-    const item = forces[idx];
-    const stationName = String(item?.station_name || '').trim().slice(0, 80);
-    const stationKey = normalizeStationName(stationName);
-    if (!stationKey || seen.has(stationKey)) continue;
-    seen.add(stationKey);
-
+  for (let idx = 0; idx < cleanedForces.length; idx++) {
+    const item = cleanedForces[idx];
+    const stationName = item.station_name.slice(0, 80);
+    const stationKey = item._canon_key;
     const matched = matchesByKey.get(stationKey);
     const hasVehicle = Number.isInteger(item?.vehicle_count) && item.vehicle_count >= 0;
     const hasPersonnel = Number.isInteger(item?.personnel_count) && item.personnel_count >= 0;
     const vehicleCount = hasVehicle ? item.vehicle_count : 0;
     const personnelCount = hasPersonnel ? item.personnel_count : 0;
+    const deploymentStatus = ['dispatched', 'mobilized', 'unknown'].includes(item?.deployment_status)
+      ? item.deployment_status
+      : 'dispatched';
     const forceId = crypto.randomUUID();
     const forceArgs = {
       id: forceId,
       incidentId,
-      stationId: matched?.station_id || null,
-      unitStationId: matched?.unit_station_id || null,
+      stationId: item?.station_id || matched?.station_id || null,
+      unitStationId: item?.unit_station_id || matched?.unit_station_id || null,
       stationName: matched?.matched_name || stationName,
       vehicleCount,
       personnelCount,
       vehicleCountKnown: hasVehicle,
       personnelCountKnown: hasPersonnel,
+      deploymentStatus,
+      informationSource: 'external_sync',
     };
     const eventPayload = {
       force_id: forceId,
@@ -2322,11 +2463,8 @@ async function registerClaimedDispatchedForces({ incidentId, unitId, forces = []
       if (typeof db.upsertIncidentForceWithEvent !== 'function') {
         await db.appendIncidentEvent(forceEventArgs);
       }
-      if (syncSupported() && saved?.id) {
+      if (syncSupported() && saved?.id && (saved.information_source !== 'external_sync' || saved.deployment_status !== deploymentStatus)) {
         const store = require('./postgres-store');
-        const deploymentStatus = ['dispatched', 'mobilized', 'unknown'].includes(item?.deployment_status)
-          ? item.deployment_status
-          : 'dispatched';
         await store.query(
           'UPDATE incident_forces SET unit_station_id=$2, deployment_status=$3, information_source=$4 WHERE id=$1',
           [saved.id, forceArgs.unitStationId, deploymentStatus, 'external_sync']
@@ -2542,6 +2680,8 @@ app.post('/api/incidents/claim-external', async (req, res, next) => {
       actorName: name,
       opId,
       now,
+      districtHint: mergedExt.district_name || '',
+      brigadeHint: mergedExt.brigade_name || '',
     });
 
     const view = await incidentView(created);
@@ -3070,6 +3210,7 @@ app.post('/api/incidents/:id/forces', async (req, res, next) => {
       personnelCount: req.body?.personnel_count,
       vehicleCountKnown: req.body?.vehicle_count_known,
       personnelCountKnown: req.body?.personnel_count_known,
+      informationSource: 'manual',
       expectedVersion: req.body?.expected_version,
     };
     const forceEventArgs = {
@@ -3146,6 +3287,7 @@ app.patch('/api/incidents/:incidentId/forces/:forceId', async (req, res, next) =
       personnelCount: req.body?.personnel_count,
       vehicleCountKnown: req.body?.vehicle_count_known,
       personnelCountKnown: req.body?.personnel_count_known,
+      informationSource: 'manual',
       expectedVersion: req.body?.expected_version,
     };
     const forceEventArgs = {
@@ -3220,6 +3362,51 @@ app.delete('/api/incidents/:incidentId/forces/:forceId', async (req, res, next) 
       await db.touchIncidentActivity(incident.id);
     }
     const event = atomicResult ? atomicResult.event : await db.appendIncidentEvent(forceEventArgs);
+
+    // 若警情关联外部官方警情，记录已人工删除站点的规范化键，防止后台 60s 轮询重新插回
+    try {
+      if (syncSupported() && incident.unit_id) {
+        const store = require('./postgres-store');
+        const { rows } = await store.query(
+          'SELECT data, version FROM incident_details WHERE incident_id = $1 AND unit_id = $2',
+          [incident.id, incident.unit_id],
+        );
+        const row = rows[0];
+        const data = row?.data && typeof row.data === 'object' ? { ...row.data } : null;
+        if (data && (data.external_id || data.external_incident_number || data.external_source)) {
+          const dismissedKey = canonicalStationKey(force.station_name, {
+            districtHint: data.administrative_area || '',
+          }) || cleanStationName(force.station_name);
+          if (dismissedKey) {
+            const existingKeys = Array.isArray(data._dismissed_force_keys) ? data._dismissed_force_keys : [];
+            if (!existingKeys.includes(dismissedKey)) {
+              data._dismissed_force_keys = [...existingKeys, dismissedKey];
+              await store.query(
+                'UPDATE incident_details SET data = $2, updated_at = $3 WHERE incident_id = $1 AND unit_id = $4',
+                [incident.id, JSON.stringify(data), Date.now(), incident.unit_id],
+              );
+            }
+          }
+        }
+      } else if (localIncidentDetails.has(incident.id)) {
+        const data = { ...(localIncidentDetails.get(incident.id) || {}) };
+        if (data.external_id || data.external_incident_number || data.external_source) {
+          const dismissedKey = canonicalStationKey(force.station_name, {
+            districtHint: data.administrative_area || '',
+          }) || cleanStationName(force.station_name);
+          if (dismissedKey) {
+            const existingKeys = Array.isArray(data._dismissed_force_keys) ? data._dismissed_force_keys : [];
+            if (!existingKeys.includes(dismissedKey)) {
+              data._dismissed_force_keys = [...existingKeys, dismissedKey];
+              localIncidentDetails.set(incident.id, data);
+            }
+          }
+        }
+      }
+    } catch (dismissErr) {
+      logger.warn(`[DeleteForce] failed to record _dismissed_force_keys for ${incident.id}: ${dismissErr.message}`);
+    }
+
     await completeTrackedOperation(tracked, { ok: true }, 200, event?.id);
     res.json({ ok: true, event_id: event?.sync?.event_id || event?.id, stream_sequence: event?.sync?.sequence ? String(event.sync.sequence) : undefined });
   } catch (e) {

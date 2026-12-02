@@ -1,5 +1,10 @@
 const { createHash } = require('node:crypto');
 const logger = require('./logger');
+const {
+  cleanStationName,
+  isValidFireStationName,
+  canonicalStationKey,
+} = require('./station-name-normalizer');
 
 const VALID_CATEGORIES = new Set(['fire', 'rescue', 'aid']);
 const VALID_DEPLOYMENT_STATUSES = new Set(['dispatched', 'mobilized', 'unknown']);
@@ -441,8 +446,26 @@ function buildSituationDescription({
   return base;
 }
 
-function normalizeStationKey(name) {
-  return String(name || '').normalize('NFKC').replace(/\s+/g, '').trim();
+function normalizeStationKey(name, hints = {}) {
+  return canonicalStationKey(name, hints);
+}
+
+function extractBrigadeHintFromDescribe(describe = '') {
+  const m = String(describe || '').match(/([\u4e00-\u9fa5]{2,8}(?:消防救援大队|消防大队|消防救援支队|消防支队|大队|支队))/);
+  return m ? m[1] : '';
+}
+
+function choosePreferredStationDisplayName(currentName, candidateName, canonicalKey) {
+  const cur = cleanStationName(currentName);
+  const cand = cleanStationName(candidateName);
+  if (!cur) return cand;
+  if (!cand) return cur;
+  if (cur === cand) return cur;
+  // 若其一与核心简称完全一致（不含多余区划前缀），优先选用核心简称
+  if (canonicalKey && cand === canonicalKey && cur !== canonicalKey) return cand;
+  if (canonicalKey && cur === canonicalKey && cand !== canonicalKey) return cur;
+  // 否则优先保留更简洁的干净队站名
+  return cand.length < cur.length ? cand : cur;
 }
 
 function inferDeploymentStatus(officialStatus = '', describe = '') {
@@ -465,12 +488,7 @@ function parseIntOrNull(val) {
 }
 
 function cleanParsedStationName(raw) {
-  let s = String(raw || '').trim();
-  s = s.replace(/^.*?(?:接到?(?:报警|转警|警情|指令|通知)后)/, '');
-  s = s.replace(/^.*?(?:调派|派出(?!所)|指令|通知|增派|加派)/, '');
-  s = s.replace(/^(?:调派|派出(?!所)|指令|通知|增派|加派)+/, '');
-  s = s.replace(/^(?:同时|立即|随后|随即|另外|另|并|再|又|由)+/, '');
-  return s.trim();
+  return cleanStationName(raw);
 }
 
 function parseStructuredForces({
@@ -480,33 +498,55 @@ function parseStructuredForces({
   incident_describe = '',
   incident_status = '',
   dispatched_forces = null,
+  district_name = '',
+  administrative_area = '',
+  brigade_name = '',
 } = {}) {
   const status = inferDeploymentStatus(sanitizeOfficialStatus(incident_status), incident_describe);
+  const hints = {
+    districtHint: district_name || administrative_area || '',
+    brigadeHint: brigade_name || extractBrigadeHintFromDescribe(incident_describe),
+  };
 
-  // 如果已有合法的结构化数组，则做归一化清洗后优先返回
+  // 如果已有合法的结构化数组，则做归一化清洗与同站归并后优先返回
   if (Array.isArray(dispatched_forces) && dispatched_forces.length > 0) {
-    const deduped = [];
-    const seen = new Set();
+    const dedupedMap = new Map();
     for (const item of dispatched_forces) {
-      const stationName = cleanText(item?.station_name, 80);
-      const key = normalizeStationKey(stationName);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      const stationName = cleanStationName(item?.station_name);
+      const vehicleCount = parseIntOrNull(item?.vehicle_count);
+      const personnelCount = parseIntOrNull(item?.personnel_count);
+      if (!isValidFireStationName(stationName, { vehicleCount, personnelCount })) continue;
+      const key = canonicalStationKey(stationName, hints);
+      if (!key) continue;
       const dep = VALID_DEPLOYMENT_STATUSES.has(item?.deployment_status) ? item.deployment_status : status;
-      deduped.push({
-        station_name: stationName,
-        vehicle_count: parseIntOrNull(item?.vehicle_count),
-        personnel_count: parseIntOrNull(item?.personnel_count),
-        deployment_status: dep,
-      });
+      const prev = dedupedMap.get(key);
+      if (!prev) {
+        dedupedMap.set(key, {
+          station_name: stationName,
+          vehicle_count: vehicleCount,
+          personnel_count: personnelCount,
+          deployment_status: dep,
+        });
+      } else {
+        prev.station_name = choosePreferredStationDisplayName(prev.station_name, stationName, key);
+        if (vehicleCount != null && (prev.vehicle_count == null || vehicleCount > 0)) {
+          if (prev.vehicle_count == null) prev.vehicle_count = vehicleCount;
+        }
+        if (personnelCount != null && (prev.personnel_count == null || personnelCount > 0)) {
+          if (prev.personnel_count == null) prev.personnel_count = personnelCount;
+        }
+        if (dep === 'mobilized') prev.deployment_status = 'mobilized';
+      }
     }
+    const deduped = [...dedupedMap.values()];
     if (deduped.length > 0) return deduped.slice(0, 20);
   }
 
   const forcesMap = new Map();
   const addStation = (rawName, vehicleCount = null, personnelCount = null) => {
-    const clean = cleanText(rawName, 80);
-    const key = normalizeStationKey(clean);
+    const clean = cleanStationName(rawName);
+    if (!isValidFireStationName(clean, { vehicleCount, personnelCount })) return;
+    const key = canonicalStationKey(clean, hints);
     if (!key) return;
     const prev = forcesMap.get(key);
     if (!prev) {
@@ -517,14 +557,16 @@ function parseStructuredForces({
         deployment_status: status,
       });
     } else {
-      if (prev.vehicle_count == null && vehicleCount != null) prev.vehicle_count = vehicleCount;
-      if (prev.personnel_count == null && personnelCount != null) prev.personnel_count = personnelCount;
+      prev.station_name = choosePreferredStationDisplayName(prev.station_name, clean, key);
+      if (vehicleCount != null && prev.vehicle_count == null) prev.vehicle_count = vehicleCount;
+      if (personnelCount != null && prev.personnel_count == null) prev.personnel_count = personnelCount;
     }
   };
 
   // 1. 解析文本中明确提到的“某站/某队/产业园出动X车（车型）Y人”
+  // 先避免前置动词被贪婪吃入，并对捕获站名做 cleanStationName 清洗与伪站名拦截
   const desc = String(incident_describe || '');
-  const mentionPattern = /([\u4e00-\u9fa5A-Za-z0-9]{2,24}(?:消防救援站|专职消防队|专职队|特勤站|战保站|中队|站|产业园|化工园|集聚区))\s*(?:出动\s*)?(\d{1,2})\s*车(?:\s*[（(][^）)\n]{1,40}[）)])?(?:\s*(\d{1,3})\s*人(?!被困|受伤|伤亡|死亡))?/g;
+  const mentionPattern = /(?:(?:先期|立即|随后|已|共)?出动|调派|调集|派出(?!所)|派往|增派|加派|增援|指令|通知|前往)?([\u4e00-\u9fa5A-Za-z0-9]{2,24}?(?:消防救援站|专职消防队|专职队|特勤消防站|特勤站|战保站|消防站|中队|站|产业园|化工园|集聚区))\s*(?:出动\s*)?(\d{1,2})\s*车(?:\s*[（(][^）)\n]{1,40}[）)])?(?:\s*(\d{1,3})\s*人(?!被困|受伤|伤亡|死亡))?/g;
   for (const match of desc.matchAll(mentionPattern)) {
     const stationName = cleanParsedStationName(match[1]);
     if (stationName) {
@@ -560,16 +602,16 @@ function parseStructuredForces({
   return list.slice(0, 20);
 }
 
-function extractForcesFromHomeInfo(homeInfoData, fallbackStatus = 'dispatched') {
+function extractForcesFromHomeInfo(homeInfoData, fallbackStatus = 'dispatched', hints = {}) {
   if (!homeInfoData || typeof homeInfoData !== 'object') return [];
   const defaultStatus = VALID_DEPLOYMENT_STATUSES.has(fallbackStatus) ? fallbackStatus : 'dispatched';
   const MOBILIZED_STATUS_RE = /出动|途中|到场|展开|出水|控制|熄灭|归队|中返|途返|处置/;
 
   const stationMap = new Map();
   const ensureStation = (rawName) => {
-    const clean = cleanText(rawName, 80);
-    const key = normalizeStationKey(clean);
-    if (!key || clean === '0' || clean.toLowerCase() === 'null') return null;
+    const clean = cleanStationName(rawName);
+    const key = canonicalStationKey(clean, hints);
+    if (!key) return null;
     if (!stationMap.has(key)) {
       stationMap.set(key, {
         station_name: clean,
@@ -578,6 +620,9 @@ function extractForcesFromHomeInfo(homeInfoData, fallbackStatus = 'dispatched') 
         personnel_count: null,
         deployment_status: defaultStatus,
       });
+    } else {
+      const existing = stationMap.get(key);
+      existing.station_name = choosePreferredStationDisplayName(existing.station_name, clean, key);
     }
     return stationMap.get(key);
   };
@@ -732,6 +777,10 @@ function extractForcesFromHomeInfo(homeInfoData, fallbackStatus = 'dispatched') 
   }
 
   return [...stationMap.values()]
+    .filter((entry) => isValidFireStationName(entry.station_name, {
+      vehicleCount: entry.vehicle_count,
+      personnelCount: entry.personnel_count,
+    }))
     .slice(0, 20)
     .map(({ station_name, vehicle_count, personnel_count, deployment_status }) => ({
       station_name,
@@ -754,6 +803,10 @@ function mergeHomeInfoIntoIncident(ext = {}, homeInfoData = null) {
     base.incident_describe = homeDesc;
   }
   const district = resolveDistrict(base);
+  const hints = {
+    districtHint: district || base.district_name || '',
+    brigadeHint: base.brigade_name || extractBrigadeHintFromDescribe(base.incident_describe),
+  };
   const existingAddr = String(base.crime_address || '').trim();
   const homeAddr = String(homeInfoData.crimeAddress || '').trim();
   const mergedAddr = homeAddr
@@ -770,11 +823,11 @@ function mergeHomeInfoIntoIncident(ext = {}, homeInfoData = null) {
     sanitizeOfficialStatus(base.incident_status),
     base.incident_describe,
   );
-  const homeForces = extractForcesFromHomeInfo(homeInfoData, fallbackStatus);
+  const homeForces = extractForcesFromHomeInfo(homeInfoData, fallbackStatus, hints);
   const existingForces = Array.isArray(base.dispatched_forces) && base.dispatched_forces.length > 0
-    ? parseStructuredForces({ ...base, dispatched_forces: base.dispatched_forces })
+    ? parseStructuredForces({ ...base, district_name: district || base.district_name, dispatched_forces: base.dispatched_forces })
     : [];
-  const textForces = parseStructuredForces({ ...base, dispatched_forces: null });
+  const textForces = parseStructuredForces({ ...base, district_name: district || base.district_name, dispatched_forces: null });
 
   const pickPositiveInt = (...vals) => {
     for (const v of vals) {
@@ -786,8 +839,11 @@ function mergeHomeInfoIntoIncident(ext = {}, homeInfoData = null) {
 
   const mergedMap = new Map();
   const upsertMerged = (force, source) => {
-    const cleanName = cleanText(force?.station_name, 80);
-    const key = normalizeStationKey(cleanName);
+    const cleanName = cleanStationName(force?.station_name);
+    const vCount = parseIntOrNull(force?.vehicle_count);
+    const pCount = parseIntOrNull(force?.personnel_count);
+    if (!isValidFireStationName(cleanName, { vehicleCount: vCount, personnelCount: pCount })) return;
+    const key = canonicalStationKey(cleanName, hints);
     if (!key) return;
     const prev = mergedMap.get(key) || {
       station_name: cleanName,
@@ -799,16 +855,16 @@ function mergeHomeInfoIntoIncident(ext = {}, homeInfoData = null) {
       _text_person: null,
       _existing_person: null,
     };
+    prev.station_name = choosePreferredStationDisplayName(prev.station_name, cleanName, key);
     if (source === 'home') {
-      prev._home_vehicle = force.vehicle_count;
-      prev._home_person = force.personnel_count;
-      if (cleanName) prev.station_name = cleanName;
+      prev._home_vehicle = vCount;
+      prev._home_person = pCount;
     } else if (source === 'text') {
-      prev._text_vehicle = force.vehicle_count;
-      prev._text_person = force.personnel_count;
+      prev._text_vehicle = vCount;
+      prev._text_person = pCount;
     } else {
-      prev._existing_vehicle = force.vehicle_count;
-      prev._existing_person = force.personnel_count;
+      prev._existing_vehicle = vCount;
+      prev._existing_person = pCount;
     }
     if (force.deployment_status === 'mobilized') {
       prev.deployment_status = 'mobilized';
@@ -823,13 +879,17 @@ function mergeHomeInfoIntoIncident(ext = {}, homeInfoData = null) {
   for (const f of homeForces) upsertMerged(f, 'home');
 
   const mergedForces = [...mergedMap.values()]
-    .slice(0, 20)
     .map((item) => ({
       station_name: item.station_name,
       vehicle_count: pickPositiveInt(item._home_vehicle, item._text_vehicle, item._existing_vehicle),
       personnel_count: pickPositiveInt(item._existing_person, item._text_person, item._home_person),
       deployment_status: item.deployment_status,
-    }));
+    }))
+    .filter((item) => isValidFireStationName(item.station_name, {
+      vehicleCount: item.vehicle_count,
+      personnelCount: item.personnel_count,
+    }))
+    .slice(0, 20);
 
   const hasValidAiSummary = base.ai_status === 'ready' && Boolean(cleanText(base.event_summary, 60));
   const nextInput = {
@@ -1050,7 +1110,10 @@ function buildRuleFallbackStructured(ext = {}, rawItem = null) {
       : cleanText(enrichedExt.incident_type, 80));
   const situationDetail = cleanText(enrichedExt.situation_detail, 1500) || buildSituationDescription(enrichedExt);
   const extracted = extractCasualtiesAndHazmat(enrichedExt.incident_describe);
-  const dispatchedForces = parseStructuredForces(enrichedExt);
+  const dispatchedForces = parseStructuredForces({
+    ...enrichedExt,
+    district_name: district || enrichedExt.district_name || '',
+  });
   const dispatchSummary = buildDispatchSummary(enrichedExt);
   const contacts = extractContacts(enrichedExt, rawObj);
   const factHighlights = extractFactHighlights({
@@ -1105,7 +1168,7 @@ const ORGANIZE_SYSTEM_PROMPT = `你是消防救援指挥中心的警情信息重
    - situation_detail：简明清晰的现场情况汇总。
    - trapped / injured / hazardous_materials：明确提及的被困、受伤、危化品情况原文摘录，未提及留空字符串。
    - fact_highlights：0~3条简短高价值补充标签（如 ["四层民房","有人员被困"]），不要与 event_summary 或 location_display 重复。
-   - dispatched_forces：数组，每项 {"station_name":"","vehicle_count":null,"personnel_count":null}；只有原文或出动字段明确且唯一指向某队站数量时才填整数，否则填 null，禁止凭空平分车辆数。`;
+   - dispatched_forces：数组，每项 {"station_name":"","vehicle_count":null,"personnel_count":null}；station_name 必须是纯消防队站名称（尽量用不含冗余行政区划的简称），严禁包含“出动/调派/增援/前往”等动词前缀，严禁输出“出动4站”“出动2站”“三站”等汇总量词，严禁将社会单位或学校名称写入参战力量；只有原文或出动字段明确且唯一指向某队站数量时才填整数，否则填 null，禁止凭空平分车辆数。`;
 
 function sanitizePromptTextForLlm(rawMergedText, fallback = {}) {
   let sanitized = String(rawMergedText || '');
@@ -1627,6 +1690,7 @@ module.exports = {
   computeContentHash,
   buildRuleFallbackStructured,
   organizeWithDeepSeek,
+  ORGANIZE_SYSTEM_PROMPT,
   sanitizePromptTextForLlm,
   rowToNormalizedPatch,
   createExternalIncidentOrganizer,

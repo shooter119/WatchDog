@@ -3,6 +3,7 @@ const store = require('./postgres-store');
 const db = require('./db-postgres');
 const { forceError } = require('./force-fields');
 const { validateDetails, normalizeStationName } = require('./incident-extraction');
+const { canonicalStationKey } = require('./station-name-normalizer');
 const { markManualEditedFields } = require('./external-incident-sync');
 
 function canonical(value) {
@@ -92,16 +93,39 @@ function stationDistance(a,b) {
   }
   return previous[b.length];
 }
-async function matchForces(unitId, incidentId, forces) {
+async function matchForces(unitId, incidentId, forces, options = {}) {
   const current = await db.listIncidentForces(incidentId);
   const common = await listStations(unitId);
   const preset = await db.listStations(unitId);
+  let districtHint = options?.districtHint || '';
+  const brigadeHint = options?.brigadeHint || '';
+  if (!districtHint && incidentId) {
+    try {
+      const detailRow = await details(unitId, incidentId);
+      districtHint = detailRow?.data?.administrative_area || '';
+    } catch (_) {
+      // 忽略单测或尚无详情记录时的查询异常
+    }
+  }
+  const hints = { districtHint, brigadeHint };
+  const keyOf = (name) => canonicalStationKey(name, hints) || normalizeStationName(name);
+
   return forces.map((force) => {
-    const key = normalizeStationName(force.station_name);
-    let target = current.find((item) => normalizeStationName(item.station_name) === key);
-    const unit = common.find((item) => normalizeStationName(item.name) === key || item.aliases.includes(key));
-    const system = preset.find((item) => normalizeStationName(item.name) === key);
+    const rawKey = normalizeStationName(force.station_name);
+    const canonKey = keyOf(force.station_name);
+    let target =
+      current.find((item) => normalizeStationName(item.station_name) === rawKey) ||
+      (canonKey ? current.find((item) => keyOf(item.station_name) === canonKey) : null);
+    const unit =
+      common.find((item) => normalizeStationName(item.name) === rawKey || item.aliases.includes(rawKey)) ||
+      (canonKey
+        ? common.find((item) => keyOf(item.name) === canonKey || item.aliases.some((alias) => keyOf(alias) === canonKey))
+        : null);
+    const system =
+      preset.find((item) => normalizeStationName(item.name) === rawKey) ||
+      (canonKey ? preset.find((item) => keyOf(item.name) === canonKey) : null);
     target ||= current.find((item) => (unit && item.unit_station_id === unit.id) || (system && item.station_id === system.id));
+    const distKey = canonKey || rawKey;
     return { ...force, match: target ? 'current' : unit ? 'unit' : system ? 'system' : 'unmatched',
       target_force_id: target?.id || null, expected_version: target?.version || null,
       unit_station_id: unit?.id || target?.unit_station_id || null, station_id: system?.id || target?.station_id || null,
@@ -109,8 +133,8 @@ async function matchForces(unitId, incidentId, forces) {
       matched_quantity: target ? require('./force-fields').forceQuantityLabel(target) : null,
       candidates: target || unit || system ? [] : [...current,...common,...preset]
         .filter((item,index,all)=>all.findIndex((s)=>(s.station_name||s.name)===(item.station_name||item.name))===index)
-        .map((item)=>({name:item.station_name||item.name,distance:stationDistance(key,normalizeStationName(item.station_name||item.name))}))
-        .filter((item)=>item.distance<=Math.max(1,Math.floor(key.length/4)))
+        .map((item)=>({name:item.station_name||item.name,distance:stationDistance(distKey,keyOf(item.station_name||item.name))}))
+        .filter((item)=>item.distance<=Math.max(1,Math.floor(distKey.length/4)))
         .sort((a,b)=>a.distance-b.distance).slice(0,3).map(({name})=>({name})),
     };
   });

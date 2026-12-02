@@ -1,5 +1,10 @@
 const { sanitizeOfficialStatus, sanitizeCoordinates } = require('./police-api-service');
-const { normalizeStationName } = require('./incident-extraction');
+const {
+  cleanStationName,
+  isPollutedStationName,
+  isValidFireStationName,
+  canonicalStationKey,
+} = require('./station-name-normalizer');
 
 const ALWAYS_AUTHORITATIVE_FIELDS = [
   'incident_status',
@@ -162,26 +167,218 @@ function computeExternalDetailSyncPatch(currentData = {}, upstreamItem = {}, met
   };
 }
 
+function parsePositiveIntOrNull(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0 || n > 999) return null;
+  return n;
+}
+
+function parseNonNegIntOrNull(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 999) return null;
+  return n;
+}
+
 /**
- * 筛选出上游新增（当前档案尚未登记）的出动力量，绝不删除已有力量。
+ * 计算上游出动力量到已建档 incident_forces 的双向安全对账计划（新增 + 安全演进更新）。
+ *
+ * 规则：
+ * 1. 按 canonicalStationKey 归并上游列表并匹配已有行，拦截汇总伪站名与 0车0人 非队站单位名；
+ * 2. 跳过 dismissedForceKeys 中的站点（防止指挥员手动删除后被轮询插回）；
+ * 3. 人工优先权保护：凡 existing.information_source !== 'external_sync'（manual / import / null）绝不自动覆盖；
+ * 4. 对 external_sync 行：
+ *    - 上游给出有效正整数且与现有不同时更新（含补齐待补充、修正草稿误写）；
+ *    - 上游为 null（未知）时绝不把已知数字冲回待补充；
+ *    - 状态支持 dispatched -> mobilized 单向升级；
+ *    - 存在动词污染站名或可命中标准预置站名时净化站名并回填 station_id / unit_station_id；
+ *    - 始终保持 information_source = 'external_sync'。
  */
-function findNewDispatchedForces(existingForces = [], upstreamForces = []) {
-  if (!Array.isArray(upstreamForces) || upstreamForces.length === 0) return [];
-  const existingKeys = new Set(
-    (Array.isArray(existingForces) ? existingForces : [])
-      .map((f) => normalizeStationName(f?.station_name || ''))
+function computeExternalForceSyncPlan(existingForces = [], upstreamForces = [], options = {}) {
+  const toInsert = [];
+  const toUpdate = [];
+  if (!Array.isArray(upstreamForces) || upstreamForces.length === 0) {
+    return { toInsert, toUpdate };
+  }
+
+  const hints = {
+    districtHint: options.districtHint || '',
+    brigadeHint: options.brigadeHint || '',
+  };
+  const stationMatcher = typeof options.stationMatcher === 'function' ? options.stationMatcher : null;
+  const dismissedSet = new Set(
+    (Array.isArray(options.dismissedForceKeys) ? options.dismissedForceKeys : [])
+      .map((k) => canonicalStationKey(k, hints) || cleanStr(k))
       .filter(Boolean),
   );
-  const additions = [];
-  const seenNew = new Set();
-  for (const item of upstreamForces) {
-    const stationName = cleanStr(item?.station_name);
-    const key = normalizeStationName(stationName);
-    if (!key || existingKeys.has(key) || seenNew.has(key)) continue;
-    seenNew.add(key);
-    additions.push(item);
+
+  const existingList = Array.isArray(existingForces) ? existingForces : [];
+  const existingGroupsByKey = new Map();
+  const occupiedExactNames = new Map();
+  for (const force of existingList) {
+    const exactName = cleanStr(force?.station_name);
+    if (exactName && force?.id) occupiedExactNames.set(exactName, force.id);
+    const key = canonicalStationKey(exactName, hints) || exactName;
+    if (!key) continue;
+    const group = existingGroupsByKey.get(key) || [];
+    group.push(force);
+    existingGroupsByKey.set(key, group);
   }
-  return additions;
+
+  // 先对上游力量做清洗、合法性过滤与同站归并
+  const normalizedUpstream = new Map();
+  for (const item of upstreamForces) {
+    const cleanedName = cleanStationName(item?.station_name);
+    const vehicleCount = parseNonNegIntOrNull(item?.vehicle_count);
+    const personnelCount = parseNonNegIntOrNull(item?.personnel_count);
+    if (!isValidFireStationName(cleanedName, { vehicleCount, personnelCount })) continue;
+    const key = canonicalStationKey(cleanedName, hints);
+    if (!key) continue;
+    const depStatus = ['dispatched', 'mobilized', 'unknown'].includes(item?.deployment_status)
+      ? item.deployment_status
+      : 'dispatched';
+    const prev = normalizedUpstream.get(key);
+    if (!prev) {
+      normalizedUpstream.set(key, {
+        key,
+        station_name: cleanedName,
+        vehicle_count: vehicleCount,
+        personnel_count: personnelCount,
+        deployment_status: depStatus,
+      });
+    } else {
+      if (cleanedName === key && prev.station_name !== key) {
+        prev.station_name = cleanedName;
+      }
+      if (parsePositiveIntOrNull(vehicleCount) != null) {
+        prev.vehicle_count = vehicleCount;
+      }
+      if (parsePositiveIntOrNull(personnelCount) != null) {
+        prev.personnel_count = personnelCount;
+      }
+      if (depStatus === 'mobilized') {
+        prev.deployment_status = 'mobilized';
+      }
+    }
+  }
+
+  for (const upstream of normalizedUpstream.values()) {
+    const { key } = upstream;
+    if (dismissedSet.has(key)) continue;
+
+    const matchedStation = stationMatcher ? stationMatcher(upstream.station_name, key) : null;
+    const preferredName = cleanStr(matchedStation?.matched_name) || upstream.station_name;
+    const existingGroup = existingGroupsByKey.get(key);
+
+    if (!existingGroup || existingGroup.length === 0) {
+      toInsert.push({
+        station_name: preferredName,
+        station_id: matchedStation?.station_id || null,
+        unit_station_id: matchedStation?.unit_station_id || null,
+        vehicle_count: upstream.vehicle_count,
+        personnel_count: upstream.personnel_count,
+        deployment_status: upstream.deployment_status,
+        canonical_key: key,
+      });
+      continue;
+    }
+
+    // 保护人工优先权：只要该站组存在非 external_sync 的行（manual / import / null），绝不自动覆盖
+    if (existingGroup.some((f) => f?.information_source !== 'external_sync')) {
+      continue;
+    }
+
+    // 选取最新的一条 external_sync 行进行安全演进
+    const existing = [...existingGroup].sort((a, b) => (Number(b?.updated_at) || 0) - (Number(a?.updated_at) || 0))[0];
+    if (!existing) continue;
+
+    const curVKnown = existing.vehicle_count_known !== false && existing.vehicle_count_known !== 0;
+    const curV = Number(existing.vehicle_count) || 0;
+    const curPKnown = existing.personnel_count_known !== false && existing.personnel_count_known !== 0;
+    const curP = Number(existing.personnel_count) || 0;
+
+    let nextV = curV;
+    let nextVKnown = curVKnown;
+    let nextP = curP;
+    let nextPKnown = curPKnown;
+    let nextStatus = existing.deployment_status || 'dispatched';
+    let nextStationName = cleanStr(existing.station_name);
+    let nextStationId = existing.station_id ?? null;
+    let nextUnitStationId = existing.unit_station_id ?? null;
+    let changed = false;
+
+    const upstreamV = parsePositiveIntOrNull(upstream.vehicle_count);
+    if (upstreamV != null && (!curVKnown || curV !== upstreamV)) {
+      nextV = upstreamV;
+      nextVKnown = true;
+      changed = true;
+    }
+
+    const upstreamP = parsePositiveIntOrNull(upstream.personnel_count);
+    if (upstreamP != null && (!curPKnown || curP !== upstreamP)) {
+      nextP = upstreamP;
+      nextPKnown = true;
+      changed = true;
+    }
+
+    if (nextStatus !== 'mobilized' && upstream.deployment_status === 'mobilized') {
+      nextStatus = 'mobilized';
+      changed = true;
+    }
+
+    // 站名净化与预置标准名升级
+    const shouldNormalizeName =
+      isPollutedStationName(existing.station_name) ||
+      (matchedStation?.matched_name && nextStationName !== matchedStation.matched_name) ||
+      (nextStationName !== key && preferredName === key);
+    if (shouldNormalizeName && preferredName && preferredName !== nextStationName) {
+      const occupiedBy = occupiedExactNames.get(preferredName);
+      if (!occupiedBy || occupiedBy === existing.id) {
+        occupiedExactNames.delete(nextStationName);
+        occupiedExactNames.set(preferredName, existing.id);
+        nextStationName = preferredName;
+        changed = true;
+      }
+    }
+
+    if (matchedStation?.station_id && !nextStationId) {
+      nextStationId = matchedStation.station_id;
+      changed = true;
+    }
+    if (matchedStation?.unit_station_id && !nextUnitStationId) {
+      nextUnitStationId = matchedStation.unit_station_id;
+      changed = true;
+    }
+
+    if (changed) {
+      toUpdate.push({
+        existing,
+        id: existing.id,
+        expected_version: existing.version,
+        station_name: nextStationName,
+        station_id: nextStationId,
+        unit_station_id: nextUnitStationId,
+        vehicle_count: nextV,
+        vehicle_count_known: nextVKnown,
+        personnel_count: nextP,
+        personnel_count_known: nextPKnown,
+        deployment_status: nextStatus,
+        information_source: 'external_sync',
+        canonical_key: key,
+      });
+    }
+  }
+
+  return { toInsert, toUpdate };
+}
+
+/**
+ * 筛选出上游新增（当前档案尚未登记）的出动力量，绝不删除已有力量。
+ * 向后兼容包装，内部委托 computeExternalForceSyncPlan。
+ */
+function findNewDispatchedForces(existingForces = [], upstreamForces = [], options = {}) {
+  return computeExternalForceSyncPlan(existingForces, upstreamForces, options).toInsert;
 }
 
 /**
@@ -210,6 +407,7 @@ function markManualEditedFields(beforeData = {}, patchSource = {}, afterData = {
 module.exports = {
   buildUpstreamDetailCandidates,
   computeExternalDetailSyncPatch,
+  computeExternalForceSyncPlan,
   findNewDispatchedForces,
   markManualEditedFields,
 };

@@ -1,4 +1,5 @@
 const { forceError } = require('./force-fields');
+const { cleanStationName, canonicalStationKey } = require('./station-name-normalizer');
 
 const TEXT_FIELDS = {
   suggested_title: 80, event_summary: 120, disaster_category: 20, original_category: 80, level: 40, specific_type: 80,
@@ -66,17 +67,36 @@ function validateExtraction(value) {
   const out = validateDetails(value);
   out.raw_text = cleanText(value.raw_text, 30000, 'raw_text');
   if (!Array.isArray(value.forces) || value.forces.length > 60) throw forceError('力量识别格式无效', 'IMPORT_RESULT_INVALID', 422);
-  out.forces = value.forces.map((item) => {
-    const stationName = cleanText(item?.station_name, 80, 'station_name');
-    if (!stationName) throw forceError('队伍名称不能为空', 'IMPORT_RESULT_INVALID', 422);
+  const hints = { districtHint: out.administrative_area || '' };
+  const deduped = [];
+  const seenKeys = new Map();
+  for (const item of value.forces) {
+    const rawStationName = cleanText(item?.station_name, 80, 'station_name');
+    if (!rawStationName) throw forceError('队伍名称不能为空', 'IMPORT_RESULT_INVALID', 422);
     for (const key of ['vehicle_count', 'personnel_count']) {
       if (item[key] != null && (typeof item[key] !== 'number' || !Number.isInteger(item[key]) || item[key] < 0 || item[key] > 999)) throw forceError('力量数量格式无效', 'IMPORT_RESULT_INVALID', 422);
     }
-    return {
-      station_name: stationName, vehicle_count: item.vehicle_count ?? null, personnel_count: item.personnel_count ?? null,
-      deployment_status: deploymentFromText(out.raw_text, stationName, item.deployment_status),
-    };
-  });
+    const stationName = cleanStationName(rawStationName);
+    if (!stationName) continue; // 拦截汇总伪站名（如“出动4站”“三站”）
+    const key = canonicalStationKey(stationName, hints) || stationName;
+    const deploymentStatus = deploymentFromText(out.raw_text, stationName, item.deployment_status);
+    const existing = seenKeys.get(key);
+    if (!existing) {
+      const entry = {
+        station_name: stationName,
+        vehicle_count: item.vehicle_count ?? null,
+        personnel_count: item.personnel_count ?? null,
+        deployment_status: deploymentStatus,
+      };
+      seenKeys.set(key, entry);
+      deduped.push(entry);
+    } else {
+      if (existing.vehicle_count == null && item.vehicle_count != null) existing.vehicle_count = item.vehicle_count;
+      if (existing.personnel_count == null && item.personnel_count != null) existing.personnel_count = item.personnel_count;
+      if (existing.deployment_status === 'unknown' && deploymentStatus !== 'unknown') existing.deployment_status = deploymentStatus;
+    }
+  }
+  out.forces = deduped;
   return out;
 }
 
@@ -144,9 +164,13 @@ function mergeExtractions(pages) {
     for (const contact of value.contacts) if (!merged.contacts.some((c) => JSON.stringify(c) === JSON.stringify(contact))) merged.contacts.push(contact);
     merged.specific_type_inferred ||= value.specific_type_inferred;
     merged.multiple_incidents ||= value.multiple_incidents;
+    const pageHints = { districtHint: value.administrative_area || merged.administrative_area || '' };
     for (const force of value.forces) {
-      const existing = forces.find((item) => normalizeStationName(item.station_name) === normalizeStationName(force.station_name));
-      if (!existing) forces.push({ ...force, source_pages: [page.index] });
+      const cleanedName = cleanStationName(force.station_name);
+      if (!cleanedName) continue;
+      const forceKey = canonicalStationKey(cleanedName, pageHints) || cleanedName;
+      const existing = forces.find((item) => (canonicalStationKey(item.station_name, pageHints) || item.station_name) === forceKey);
+      if (!existing) forces.push({ ...force, station_name: cleanedName, source_pages: [page.index] });
       else {
         existing.source_pages.push(page.index);
         for (const field of ['vehicle_count', 'personnel_count', 'deployment_status']) {
@@ -162,5 +186,9 @@ function mergeExtractions(pages) {
   if (locations.length > 1 && dates.length > 1) merged.multiple_incidents = true;
   return { details: merged, forces, conflicts, evidence, incomplete: successful.length !== pages.length };
 }
-function normalizeStationName(value) { return String(value || '').normalize('NFKC').replace(/\s+/g, '').trim(); }
+function normalizeStationName(value, hints = {}) {
+  const canonical = canonicalStationKey(value, hints);
+  if (canonical) return canonical;
+  return String(value || '').normalize('NFKC').replace(/\s+/g, '').trim();
+}
 module.exports = { extractIncident, validateDetails, validateExtraction, mergeExtractions, normalizeStationName, normalizeModelShape, TEXT_FIELDS, IMPORT_INSTRUCTIONS };
