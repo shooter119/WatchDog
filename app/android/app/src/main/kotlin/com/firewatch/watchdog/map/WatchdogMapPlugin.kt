@@ -19,6 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import java.util.Locale
 
 /**
  * 现场实时卫星地图原生视图插件。
@@ -48,10 +49,13 @@ class WatchdogMapPlatformView(
     params: Map<*, *>?,
 ) : PlatformView {
 
+    private val appContext = context
     private val channel = MethodChannel(messenger, "watchdog/amap_view_$viewId")
     private val mainHandler = Handler(Looper.getMainLooper())
     private var allowedBaseOrigin: String? = null
     private var disposed = false
+    private var headingRequested = (params?.get("enableHeading") as? Boolean) ?: false
+    private var headingTracker: WatchdogHeadingTracker? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     private val webView: WebView = WebView(context).apply {
@@ -99,7 +103,18 @@ class WatchdogMapPlatformView(
         }
     }
 
+    private val attachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            syncHeadingTracking()
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            headingTracker?.stop()
+        }
+    }
+
     init {
+        webView.addOnAttachStateChangeListener(attachListener)
         channel.setMethodCallHandler { call, result ->
             if (disposed) {
                 result.error("disposed", "地图视图已销毁", null)
@@ -134,9 +149,16 @@ class WatchdogMapPlatformView(
                         result.success(null)
                     }
                 }
+                "setHeadingEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    headingRequested = enabled
+                    syncHeadingTracking()
+                    result.success(headingTracker?.isActive ?: false)
+                }
                 else -> result.notImplemented()
             }
         }
+        syncHeadingTracking()
     }
 
     override fun getView(): View = webView
@@ -144,6 +166,10 @@ class WatchdogMapPlatformView(
     override fun dispose() {
         if (disposed) return
         disposed = true
+        headingRequested = false
+        headingTracker?.stop()
+        headingTracker = null
+        runCatching { webView.removeOnAttachStateChangeListener(attachListener) }
         channel.setMethodCallHandler(null)
         mainHandler.removeCallbacksAndMessages(null)
         runCatching { webView.removeJavascriptInterface("WatchdogMapBridge") }
@@ -151,6 +177,25 @@ class WatchdogMapPlatformView(
         runCatching { webView.loadUrl("about:blank") }
         runCatching { webView.removeAllViews() }
         runCatching { webView.destroy() }
+    }
+
+    private fun syncHeadingTracking() {
+        if (disposed || !headingRequested || !webView.isAttachedToWindow) {
+            headingTracker?.stop()
+            return
+        }
+        val tracker = headingTracker ?: WatchdogHeadingTracker(
+            context = appContext,
+            onHeadingChanged = { heading ->
+                if (!disposed && headingRequested) {
+                    val formatted = String.format(Locale.US, "%.1f", heading)
+                    dispatchBridgeMessage("""{"type":"headingChanged","data":{"heading":$formatted}}""")
+                }
+            },
+        ).also { headingTracker = it }
+        if (tracker.isAvailable) {
+            tracker.start()
+        }
     }
 
     private fun dispatchBridgeMessage(payload: String) {

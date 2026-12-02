@@ -27,6 +27,7 @@ String buildWaterSourcesMapHtml({
   required String jsKey,
   String? serviceHost,
   ({double lat, double lng, double accuracy})? initialMyGcj,
+  double? initialHeading,
   ({double lat, double lng})? initialCenter,
   double? initialZoom,
   List<WaterSource> initialItems = const [],
@@ -67,6 +68,10 @@ window._AMapSecurityConfig = {
           'lng': initialMyGcj.lng,
           'accuracy': initialMyGcj.accuracy,
         });
+  final headingJson =
+      (initialHeading != null && initialHeading.isFinite)
+      ? (((initialHeading % 360.0) + 360.0) % 360.0).toStringAsFixed(1)
+      : 'null';
 
   final itemsJson = waterSourcesSafeJsonEncode(
     initialItems.map(waterSourceToJsPayload).toList(growable: false),
@@ -87,13 +92,41 @@ window._AMapSecurityConfig = {
       background: #0F172A;
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
     }
+    .wd-my-wrap {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      pointer-events: none;
+    }
+    .wd-my-heading-rotor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 72px;
+      height: 72px;
+      transform-origin: 36px 36px;
+      will-change: transform, opacity;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 200ms ease-out;
+      z-index: 1;
+    }
+    .wd-my-heading-rotor.is-visible {
+      opacity: 1;
+      visibility: visible;
+    }
     .wd-my-dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
       width: 16px;
       height: 16px;
       border-radius: 50%;
       background: #2563EB;
       border: 3px solid #FFFFFF;
       box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+      z-index: 2;
     }
   </style>
 </head>
@@ -164,6 +197,7 @@ window._AMapSecurityConfig = {
 
       var state = {
         my: $myJson,
+        myHeading: $headingJson,
         items: $itemsJson,
         selectedId: ${waterSourcesSafeJsonEncode(selectedId)},
         pickingMode: false,
@@ -284,23 +318,86 @@ window._AMapSecurityConfig = {
       }
 
       var myMarker = null;
+      var myHeadingRotorEl = null;
+      var renderedHeadingDeg = null;
       var accuracyCircle = null;
+
+      function normalizeHeading(deg) {
+        if (typeof deg !== 'number' || !isFinite(deg)) return null;
+        var mod = ((deg % 360) + 360) % 360;
+        return mod === 360 ? 0 : mod;
+      }
+
+      function shortestDelta(fromDeg, toDeg) {
+        var diff = normalizeHeading(toDeg) - normalizeHeading(fromDeg);
+        if (diff > 180) diff -= 360;
+        if (diff <= -180) diff += 360;
+        return diff;
+      }
+
+      function createMyLocationDom() {
+        var wrap = document.createElement('div');
+        wrap.className = 'wd-my-wrap';
+
+        var rotor = document.createElement('div');
+        rotor.className = 'wd-my-heading-rotor';
+        rotor.innerHTML =
+          '<svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true">' +
+          '<defs>' +
+          '<radialGradient id="wd-heading-beam" cx="36" cy="36" r="33" gradientUnits="userSpaceOnUse">' +
+          '<stop offset="0%" stop-color="#3B82F6" stop-opacity="0.54"/>' +
+          '<stop offset="55%" stop-color="#3B82F6" stop-opacity="0.24"/>' +
+          '<stop offset="100%" stop-color="#3B82F6" stop-opacity="0"/>' +
+          '</radialGradient>' +
+          '</defs>' +
+          '<path d="M36 36 L17.6 8.6 A33 33 0 0 1 54.4 8.6 Z" fill="url(#wd-heading-beam)"/>' +
+          '<path d="M36 12.5 L42.8 23.2 L36 20.6 L29.2 23.2 Z" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '</svg>';
+
+        var dot = document.createElement('div');
+        dot.className = 'wd-my-dot';
+
+        wrap.appendChild(rotor);
+        wrap.appendChild(dot);
+        myHeadingRotorEl = rotor;
+        return wrap;
+      }
+
+      function applyMyHeading() {
+        if (!myHeadingRotorEl) return;
+        var heading = normalizeHeading(state.myHeading);
+        if (heading === null) {
+          myHeadingRotorEl.classList.remove('is-visible');
+          renderedHeadingDeg = null;
+          return;
+        }
+        var mapRot = typeof map.getRotation === 'function' ? (Number(map.getRotation()) || 0) : 0;
+        var targetDeg = normalizeHeading(heading + mapRot);
+        if (renderedHeadingDeg === null) {
+          renderedHeadingDeg = targetDeg;
+        } else {
+          renderedHeadingDeg += shortestDelta(renderedHeadingDeg, targetDeg);
+        }
+        myHeadingRotorEl.style.transform = 'rotate(' + renderedHeadingDeg.toFixed(1) + 'deg)';
+        myHeadingRotorEl.classList.add('is-visible');
+      }
+
       function renderMyLocation() {
         if (!state.my) return;
         var pos = [state.my.lng, state.my.lat];
         if (!myMarker) {
-          var el = document.createElement('div');
-          el.className = 'wd-my-dot';
+          var el = createMyLocationDom();
           myMarker = new AMap.Marker({
             position: pos,
             content: el,
-            offset: new AMap.Pixel(-11, -11),
+            offset: new AMap.Pixel(-36, -36),
             zIndex: 250
           });
           map.add(myMarker);
         } else {
           myMarker.setPosition(pos);
         }
+        applyMyHeading();
         var acc = typeof state.my.accuracy === 'number' && state.my.accuracy > 0 ? state.my.accuracy : 0;
         if (acc > 0) {
           if (!accuracyCircle) {
@@ -330,6 +427,7 @@ window._AMapSecurityConfig = {
 
       map.on('moveend', function() { emitCenter(); });
       map.on('mapmove', function() { if (state.pickingMode) emitCenter(); });
+      map.on('rotatechange', function() { applyMyHeading(); });
 
       renderMyLocation();
       renderItems();
@@ -347,6 +445,10 @@ window._AMapSecurityConfig = {
             state.hasCenteredMy = true;
             map.setZoomAndCenter(16, [state.my.lng, state.my.lat]);
           }
+        },
+        setMyHeading: function(heading) {
+          state.myHeading = normalizeHeading(heading);
+          applyMyHeading();
         },
         focusItem: function(id, lng, lat) {
           state.selectedId = id || null;
