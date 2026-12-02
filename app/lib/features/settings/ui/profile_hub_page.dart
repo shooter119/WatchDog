@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../app/app_version.dart';
 import '../../../design_system/design_system.dart';
 import '../../../services/scba_consumption_calculator.dart';
+import '../../../services/settings.dart';
 import '../state/settings_store.dart';
 import 'about_page.dart';
 import 'component_gallery_page.dart';
@@ -195,13 +196,13 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
 
   Future<void> _openScbaCalculator() async {
     final s = widget.store;
-    final current = ScbaConsumptionCalculator.clampSafeConsumption(
-      double.tryParse(_consumption.text.trim()) ?? double.tryParse(s.consumptionText),
-    );
-    final fullP = double.tryParse(_full.text.trim()) ?? 30.0;
+    final current = await Settings.consumptionLpm;
+    final volL = await Settings.cylinderVolL;
+    final fullP = await Settings.fullPressureMpa;
+    if (!mounted) return;
     await showScbaConsumptionSheet(
       context,
-      currentConsumptionLpm: current, cylinderVolL: s.cylinderVolL, fullPressureMpa: fullP > 0 ? fullP : 30.0,
+      currentConsumptionLpm: current, cylinderVolL: volL, fullPressureMpa: fullP > 0 ? fullP : 30.0,
       onSave: (lpm, vol) async {
         await s.applyScbaConsumption(lpm, cylinderVolL: vol);
         if (mounted) _consumption.text = s.consumptionText;
@@ -210,8 +211,10 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
   }
 
   Future<void> _applyQuickConsumption(double lpm) async {
-    await widget.store.applyScbaConsumption(lpm);
-    if (mounted) _consumption.text = widget.store.consumptionText;
+    try {
+      await widget.store.applyScbaConsumption(lpm);
+      if (mounted) _consumption.text = widget.store.consumptionText;
+    } catch (_) {}
   }
 
   void _open(Future<void> Function(BuildContext)? custom, Widget fallback) {

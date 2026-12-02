@@ -374,7 +374,13 @@ class ScbaNumberInputField extends StatelessWidget {
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: <TextInputFormatter>[
-        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+        TextInputFormatter.withFunction((oldValue, newValue) {
+          if (newValue.text.isEmpty ||
+              RegExp(r'^\d*\.?\d*$').hasMatch(newValue.text)) {
+            return newValue;
+          }
+          return oldValue;
+        }),
       ],
       onChanged: (_) => onChanged(),
       style: ds.typography.bodyTabular.copyWith(color: colors.textPrimary),

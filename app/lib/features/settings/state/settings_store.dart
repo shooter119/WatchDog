@@ -346,13 +346,24 @@ class SettingsStore extends ChangeNotifier {
   void _setSaveState(SettingsSaveState state) { if (!_disposed) { saveState = state; _notify(); } }
   Future<void> _commit(VoidCallback mutate) async { mutate(); _notify(); await autoSave(); }
   Future<void> setCylinderVolL(double v) => _commit(() => cylinderVolL = v);
-  Future<void> applyScbaConsumption(double lpm, {double? cylinderVolL}) =>
-      _commit(() {
-        consumptionText = ScbaConsumptionCalculator.formatLpm(
-          ScbaConsumptionCalculator.clampSafeConsumption(lpm),
-        );
-        if (cylinderVolL != null) this.cylinderVolL = Settings.normalizeCylinderVol(cylinderVolL);
-      });
+  /// 原子保存个人空呼耗气量（及可选气瓶容积），不触发全量表单 autoSave，避免未加载态或无关草稿覆写其他设置。
+  Future<void> applyScbaConsumption(double lpm, {double? cylinderVolL}) async {
+    final safeLpm = ScbaConsumptionCalculator.clampSafeConsumption(lpm);
+    final nextVol = cylinderVolL == null ? null : Settings.normalizeCylinderVol(cylinderVolL);
+    _setSaveState(SettingsSaveState.saving);
+    try {
+      await Settings.setConsumptionLpm(safeLpm);
+      if (nextVol != null) await Settings.setCylinderVolL(nextVol);
+      await Settings.markModified(_nowMs);
+      if (!_disposed) {
+        consumptionText = ScbaConsumptionCalculator.formatLpm(safeLpm);
+        if (nextVol != null) this.cylinderVolL = nextVol;
+      }
+      await _gateway.onRefreshConfig?.call();
+      _gateway.onSyncSettings?.call();
+      _setSaveState(SettingsSaveState.saved);
+    } catch (_) { _setSaveState(SettingsSaveState.failed); rethrow; }
+  }
   Future<void> resetConsumptionLpm() => applyScbaConsumption(Settings.defaultConsumptionLpm);
   Future<void> setTtsEnabled(bool v) => _commit(() => ttsEnabled = v);
   Future<void> setAlarmSoundEnabled(bool v) => _commit(() => alarmSoundEnabled = v);
@@ -424,15 +435,11 @@ class SettingsStore extends ChangeNotifier {
     _notify();
     int? insufficientBytes;
     try {
-      await asr.downloadModel(onProgress: (r, t) {
-        if (!_disposed && t > 0) { downloadProgress = r / t; _notify(); }
-      });
+      await asr.downloadModel(onProgress: (r, t) { if (!_disposed && t > 0) { downloadProgress = r / t; _notify(); } });
     } on InsufficientStorageException catch (e) {
       insufficientBytes = e.availableBytes;
       if (!_disposed) downloadError = e.userMessage;
-    } catch (e) {
-      if (!_disposed) downloadError = '$e';
-    } finally {
+    } catch (e) { if (!_disposed) downloadError = '$e'; } finally {
       await refreshModelStatus(notify: false);
       if (!_disposed) { downloadingModel = false; downloadProgress = null; _notify(); }
     }
@@ -448,16 +455,11 @@ class SettingsStore extends ChangeNotifier {
   Future<({UpdateInfo? info, String? error, bool blockedByDebugMode})> checkForUpdate() async {
     if (checkingUpdate) return (info: null, error: null, blockedByDebugMode: false);
     if (_gateway.isDebugMode) return (info: null, error: null, blockedByDebugMode: true);
-    checkingUpdate = true;
-    _notify();
-    UpdateInfo? info;
-    String? error;
+    checkingUpdate = true; _notify();
+    UpdateInfo? info; String? error;
     final opId = 'release-check-$_nowMs';
-    void trace(String s, String m, String l) =>
-        OpLogService.instance.record(opId, s, m, level: l, data: const {'source': 'ALI OTA'});
-    try {
-      (info, error) = await (_gateway.updateServiceFactory?.call(trace) ?? UpdateService(logger: trace)).checkForUpdate();
-    } catch (e) { error = '$e'; }
+    void trace(String s, String m, String l) => OpLogService.instance.record(opId, s, m, level: l, data: const {'source': 'ALI OTA'});
+    try { (info, error) = await (_gateway.updateServiceFactory?.call(trace) ?? UpdateService(logger: trace)).checkForUpdate(); } catch (e) { error = '$e'; }
     if (_disposed) return (info: info, error: error, blockedByDebugMode: false);
     checkingUpdate = false;
     _update = SettingsUpdateSnapshot(pendingUpdate: info, checkDone: true, checkError: error);
@@ -467,17 +469,12 @@ class SettingsStore extends ChangeNotifier {
   }
 
   Future<({String? error, bool installPrompted})> downloadAndInstallUpdate(
-    UpdateInfo info, {
-    required ValueChanged<int> onProgress,
-    required VoidCallback onInstalling,
-  }) async {
+    UpdateInfo info, {required ValueChanged<int> onProgress, required VoidCallback onInstalling}
+  ) async {
     final opId = 'ota-$_nowMs';
-    void trace(String s, String m, {String level = 'info'}) =>
-        OpLogService.instance.record(opId, s, m, level: level, data: {'version': info.tagName});
-    String? fail;
-    var installPrompted = false;
-    final svc = _gateway.updateServiceFactory?.call((s, m, l) => trace(s, m, level: l)) ??
-        UpdateService(logger: (s, m, l) => trace(s, m, level: l));
+    void trace(String s, String m, {String level = 'info'}) => OpLogService.instance.record(opId, s, m, level: level, data: {'version': info.tagName});
+    String? fail; var installPrompted = false;
+    final svc = _gateway.updateServiceFactory?.call((s, m, l) => trace(s, m, level: l)) ?? UpdateService(logger: (s, m, l) => trace(s, m, level: l));
     await svc.downloadAndInstall(
       info,
       onProgress: onProgress,

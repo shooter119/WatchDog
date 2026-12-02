@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:watchdog/features/monitor/data/models/calc_config.dart';
+import 'package:watchdog/features/settings/state/settings_store.dart';
 import 'package:watchdog/services/scba_consumption_calculator.dart';
 import 'package:watchdog/services/settings.dart';
 
@@ -160,16 +161,46 @@ void main() {
       expect(tooLow.effectiveValue, 40.0);
       expect(tooLow.message, contains('40 L/min'));
 
-      final justBelow = ScbaConsumptionCalculator.validateDirectInput(39.9);
+      final justBelow = ScbaConsumptionCalculator.validateDirectInput(39.96);
       expect(justBelow.isValid, isFalse);
       expect(justBelow.isBelowMinSafe, isTrue);
+      expect(
+        () => Settings.validateCalculationParameters(consumptionLpm: 39.96),
+        throwsArgumentError,
+      );
 
-      final tooHigh = ScbaConsumptionCalculator.validateDirectInput(120.1);
-      expect(tooHigh.isValid, isFalse);
-      expect(tooHigh.isAboveMaxSafe, isTrue);
+      final justAbove = ScbaConsumptionCalculator.validateDirectInput(120.04);
+      expect(justAbove.isValid, isFalse);
+      expect(justAbove.isAboveMaxSafe, isTrue);
+      expect(
+        () => Settings.validateCalculationParameters(consumptionLpm: 120.04),
+        throwsArgumentError,
+      );
 
       final nan = ScbaConsumptionCalculator.validateDirectInput(double.nan);
       expect(nan.isValid, isFalse);
+    });
+
+    test('clampSafeConsumption 对非法或越界 fallback 同样安全钳位', () {
+      expect(
+        ScbaConsumptionCalculator.clampSafeConsumption(null, fallback: 10),
+        40.0,
+      );
+      expect(
+        ScbaConsumptionCalculator.clampSafeConsumption(null, fallback: 250),
+        120.0,
+      );
+      expect(
+        ScbaConsumptionCalculator.clampSafeConsumption(null, fallback: -5),
+        80.0,
+      );
+      expect(
+        ScbaConsumptionCalculator.clampSafeConsumption(
+          double.nan,
+          fallback: double.infinity,
+        ),
+        80.0,
+      );
     });
   });
 
@@ -246,6 +277,58 @@ void main() {
         },
       });
       expect(fromJsonCfg.consumptionLpm, 40.0);
+    });
+
+    test('SettingsStore 未加载或存在无关非法草稿时原子保存耗气量不覆写其他设置且异常会上抛', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'real_name': '张伟',
+        'full_pressure_mpa': 28.0,
+        'warn_min': 12,
+        'alarm_min': 6,
+        'consumption_lpm': 80.0,
+      });
+
+      var refreshed = 0;
+      var synced = 0;
+      final store = SettingsStore(
+        gateway: SettingsGateway(
+          nowMs: () => 1700000099000,
+          onRefreshConfig: () async => refreshed++,
+          onSyncSettings: () => synced++,
+        ),
+      );
+      addTearDown(store.dispose);
+
+      // 模拟 SettingsStore 尚未 load()，且存在无关非法草稿
+      expect(store.loaded, isFalse);
+      store.updateDraftInputs(fullPressureText: 'not-a-number');
+
+      await store.applyScbaConsumption(52.0, cylinderVolL: 9.0);
+
+      expect(await Settings.consumptionLpm, 52.0);
+      expect(await Settings.cylinderVolL, 9.0);
+      expect(await Settings.modifiedAt, 1700000099000);
+      // 严禁覆写既有已落盘字段
+      expect(await Settings.realName, '张伟');
+      expect(await Settings.fullPressureMpa, 28.0);
+      expect(await Settings.warnMin, 12);
+      expect(await Settings.alarmMin, 6);
+      expect(refreshed, 1);
+      expect(synced, 1);
+      expect(store.saveState, SettingsSaveState.saved);
+
+      // 写入/刷新链路失败时向上抛出，不吞错
+      final failingStore = SettingsStore(
+        gateway: SettingsGateway(
+          onRefreshConfig: () async => throw StateError('refresh failed'),
+        ),
+      );
+      addTearDown(failingStore.dispose);
+      await expectLater(
+        failingStore.applyScbaConsumption(60.0),
+        throwsStateError,
+      );
+      expect(failingStore.saveState, SettingsSaveState.failed);
     });
   });
 }

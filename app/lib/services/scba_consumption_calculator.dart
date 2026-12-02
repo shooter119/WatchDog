@@ -135,8 +135,15 @@ abstract final class ScbaConsumptionCalculator {
     double? value, {
     double fallback = defaultConsumptionLpm,
   }) {
+    final safeFallback = (!fallback.isFinite || fallback <= 0)
+        ? defaultConsumptionLpm
+        : fallback < minSafeConsumptionLpm
+        ? minSafeConsumptionLpm
+        : fallback > maxSafeConsumptionLpm
+        ? maxSafeConsumptionLpm
+        : round1(fallback);
     if (value == null || !value.isFinite || value <= 0) {
-      return fallback;
+      return safeFallback;
     }
     if (value < minSafeConsumptionLpm) return minSafeConsumptionLpm;
     if (value > maxSafeConsumptionLpm) return maxSafeConsumptionLpm;
@@ -168,28 +175,28 @@ abstract final class ScbaConsumptionCalculator {
             '耗气量必须大于 0，且不得低于最低安全值 ${formatLpm(minSafeConsumptionLpm)} L/min',
       );
     }
-    final rounded = round1(value);
-    if (rounded < minSafeConsumptionLpm) {
+    if (value < minSafeConsumptionLpm) {
       return ScbaConsumptionValidationResult(
         isValid: false,
         isBelowMinSafe: true,
         isAboveMaxSafe: false,
-        rawValue: rounded,
+        rawValue: value,
         effectiveValue: minSafeConsumptionLpm,
         message:
             '低于最低安全值 ${formatLpm(minSafeConsumptionLpm)} L/min，为保障火场撤离安全已限制最低为 ${formatLpm(minSafeConsumptionLpm)} L/min',
       );
     }
-    if (rounded > maxSafeConsumptionLpm) {
+    if (value > maxSafeConsumptionLpm) {
       return ScbaConsumptionValidationResult(
         isValid: false,
         isBelowMinSafe: false,
         isAboveMaxSafe: true,
-        rawValue: rounded,
+        rawValue: value,
         message:
             '耗气量不能超过 ${formatLpm(maxSafeConsumptionLpm)} L/min，请检查是否多输位数',
       );
     }
+    final rounded = round1(value);
     return ScbaConsumptionValidationResult(
       isValid: true,
       isBelowMinSafe: false,

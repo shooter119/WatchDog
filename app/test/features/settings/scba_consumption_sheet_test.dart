@@ -206,6 +206,59 @@ void main() {
       expect(savedLpm, 80.0);
     });
 
+    testWidgets('写入失败时弹窗不关闭并展示错误提示', (tester) async {
+      await _pumpHost(
+        tester,
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showScbaConsumptionSheet(
+                context,
+                currentConsumptionLpm: 80,
+                cylinderVolL: 6.8,
+                initialMode: ScbaConsumptionMode.directInput,
+                onSave: (_, __) async => throw StateError('磁盘写入失败'),
+              ),
+              child: const Text('打开面板'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('打开面板'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('scba-direct-input')), '55');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scba-sheet-save-btn')));
+      await tester.pumpAndSettle();
+
+      // 弹窗仍在屏幕上未关闭，且展示错误提示
+      expect(find.byType(ScbaConsumptionSheet), findsOneWidget);
+      expect(find.textContaining('保存耗气量失败'), findsOneWidget);
+    });
+
+    testWidgets('数字输入框禁止录入多个小数点', (tester) async {
+      await _pumpHost(
+        tester,
+        child: const Scaffold(
+          body: ScbaConsumptionSheet(
+            currentConsumptionLpm: 80,
+            cylinderVolL: 6.8,
+          ),
+        ),
+      );
+
+      final enterField = find.byKey(const Key('scba-enter-pressure-input'));
+      await tester.enterText(enterField, '28.5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(enterField).controller?.text, '28.5');
+
+      // 再次输入含双小数点的非法文本，格式化器拒绝并保留原值
+      await tester.enterText(enterField, '28..5');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(enterField).controller?.text, '28.5');
+    });
+
     for (final brightness in Brightness.values) {
       final themeName = brightness == Brightness.light ? '昼白' : '暗曜';
       testWidgets('360dp @ 130% 字体缩放 $themeName主题双模式零溢出', (tester) async {
@@ -320,6 +373,21 @@ void main() {
       await tester.tap(find.byKey(const Key('settings-reset-consumption-btn')));
       await tester.pumpAndSettle();
       expect(await Settings.consumptionLpm, 80.0);
+
+      // P2-2 回归：输入框存在未保存的非法草稿 15 时，打开测算弹窗仍展示已落盘生效值 80 L/min
+      await tester.enterText(find.widgetWithText(TextField, '消耗率'), '15');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('settings-open-scba-calculator-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('scba-current-summary')),
+          matching: find.text('80 L/min'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('MonitorPage 注入回调时显示空呼耗气量设置快捷入口并响应点击', (
