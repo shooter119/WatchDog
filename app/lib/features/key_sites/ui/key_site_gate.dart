@@ -28,6 +28,7 @@ IconData keySiteModuleIcon(String key) => switch (key) {
   'plans' => DsIcons.clipboard,
   'organization' => DsIcons.orgTree,
   'hazards' => DsIcons.toolHazmat,
+  'panorama' => DsIcons.compass,
   _ => DsIcons.toolTacticalBrief,
 };
 

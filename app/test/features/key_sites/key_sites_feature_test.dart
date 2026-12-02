@@ -457,9 +457,9 @@ void main() {
       expect(find.textContaining('严禁直流水直射高压配电柜'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('key-site-quick-brief-card')), findsOneWidget);
       expect(find.textContaining('B1 层西南角高压配电室'), findsOneWidget);
-      // 3 条中过滤掉 1 条空壳，应显示 2 项已核对资料
+      // 3 条中过滤掉 1 条空壳，应显示 2 项已核对资料；其余 5 个模块（含 360° 全景）均为暂无资料
       expect(find.text('2 项已核对资料'), findsOneWidget);
-      expect(find.text('暂无资料'), findsNWidgets(4));
+      expect(find.text('暂无资料'), findsNWidgets(5));
       expect(tester.takeException(), isNull);
     });
 
