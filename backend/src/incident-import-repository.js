@@ -129,6 +129,7 @@ async function matchForces(unitId, incidentId, forces, options = {}) {
     return { ...force, match: target ? 'current' : unit ? 'unit' : system ? 'system' : 'unmatched',
       target_force_id: target?.id || null, expected_version: target?.version || null,
       unit_station_id: unit?.id || target?.unit_station_id || null, station_id: system?.id || target?.station_id || null,
+      preset_name: unit?.name || system?.name || null,
       matched_name: target?.station_name || unit?.name || system?.name || null,
       matched_quantity: target ? require('./force-fields').forceQuantityLabel(target) : null,
       candidates: target || unit || system ? [] : [...current,...common,...preset]

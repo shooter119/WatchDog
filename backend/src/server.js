@@ -2118,11 +2118,12 @@ async function syncSingleActiveIncidentFromExternal(matched, item, existingDetai
           const matchByCanon = new Map();
           for (const m of matchedList) {
             const cKey = canonicalStationKey(m.station_name, { districtHint, brigadeHint });
-            if (cKey && (m.station_id || m.unit_station_id || m.matched_name)) {
+            const presetName = m.preset_name || (m.match === 'unit' || m.match === 'system' ? m.matched_name : null);
+            if (cKey && (m.station_id || m.unit_station_id || presetName)) {
               matchByCanon.set(cKey, {
                 station_id: m.station_id || null,
                 unit_station_id: m.unit_station_id || null,
-                matched_name: m.match === 'unit' || m.match === 'system' ? m.matched_name : null,
+                matched_name: presetName,
               });
             }
           }
@@ -3157,6 +3158,50 @@ function formatTimelineEvent(event) {
   return { ...event, text };
 }
 
+async function updateDismissedExternalForceKeys({ incident, stationName, action }) {
+  if (!incident?.id || !stationName) return;
+  const applyMutation = (data) => {
+    if (!data || typeof data !== 'object') return null;
+    if (!data.external_id && !data.external_incident_number && !data.external_source) return null;
+    const key = canonicalStationKey(stationName, {
+      districtHint: data.administrative_area || '',
+    }) || cleanStationName(stationName);
+    if (!key) return null;
+    const existingKeys = Array.isArray(data._dismissed_force_keys) ? data._dismissed_force_keys : [];
+    if (action === 'add') {
+      if (existingKeys.includes(key)) return null;
+      return { ...data, _dismissed_force_keys: [...existingKeys, key] };
+    }
+    if (action === 'remove') {
+      if (!existingKeys.includes(key)) return null;
+      const nextKeys = existingKeys.filter((k) => k !== key);
+      return { ...data, _dismissed_force_keys: nextKeys };
+    }
+    return null;
+  };
+
+  if (syncSupported() && incident.unit_id) {
+    const store = require('./postgres-store');
+    await store.transaction(async () => {
+      const { rows } = await store.query(
+        'SELECT data FROM incident_details WHERE incident_id = $1 AND unit_id = $2 FOR UPDATE',
+        [incident.id, incident.unit_id],
+      );
+      const nextData = applyMutation(rows[0]?.data);
+      if (!nextData) return;
+      await store.query(
+        'UPDATE incident_details SET data = $2, updated_at = $3 WHERE incident_id = $1 AND unit_id = $4',
+        [incident.id, JSON.stringify(nextData), Date.now(), incident.unit_id],
+      );
+    });
+  } else if (localIncidentDetails.has(incident.id)) {
+    const nextData = applyMutation(localIncidentDetails.get(incident.id));
+    if (nextData) {
+      localIncidentDetails.set(incident.id, nextData);
+    }
+  }
+}
+
 app.get('/api/incidents/:id/forces', async (req, res, next) => {
   try {
     if (!await incidentForRequest(req, res, req.params.id)) return;
@@ -3232,6 +3277,12 @@ app.post('/api/incidents/:id/forces', async (req, res, next) => {
     const force = atomicResult?.force || await db.upsertIncidentForce(forceArgs);
     if (!atomicResult) await db.touchIncidentActivity(req.params.id);
     const event = atomicResult ? atomicResult.event : await db.appendIncidentEvent(forceEventArgs);
+    // 手动重新添加曾删除的站点后，同步从 _dismissed_force_keys 移除对应核心键
+    try {
+      await updateDismissedExternalForceKeys({ incident, stationName: force.station_name, action: 'remove' });
+    } catch (dismissErr) {
+      logger.warn(`[AddForce] failed to clear _dismissed_force_keys for ${incident.id}: ${dismissErr.message}`);
+    }
     await completeTrackedOperation(tracked, force, 201, event?.id);
     res.status(201).json(withWriteMetadata(force, event));
   } catch (e) {
@@ -3363,46 +3414,9 @@ app.delete('/api/incidents/:incidentId/forces/:forceId', async (req, res, next) 
     }
     const event = atomicResult ? atomicResult.event : await db.appendIncidentEvent(forceEventArgs);
 
-    // 若警情关联外部官方警情，记录已人工删除站点的规范化键，防止后台 60s 轮询重新插回
+    // 若警情关联外部官方警情，在行锁事务内记录已人工删除站点的规范化键，防止后台 60s 轮询重新插回
     try {
-      if (syncSupported() && incident.unit_id) {
-        const store = require('./postgres-store');
-        const { rows } = await store.query(
-          'SELECT data, version FROM incident_details WHERE incident_id = $1 AND unit_id = $2',
-          [incident.id, incident.unit_id],
-        );
-        const row = rows[0];
-        const data = row?.data && typeof row.data === 'object' ? { ...row.data } : null;
-        if (data && (data.external_id || data.external_incident_number || data.external_source)) {
-          const dismissedKey = canonicalStationKey(force.station_name, {
-            districtHint: data.administrative_area || '',
-          }) || cleanStationName(force.station_name);
-          if (dismissedKey) {
-            const existingKeys = Array.isArray(data._dismissed_force_keys) ? data._dismissed_force_keys : [];
-            if (!existingKeys.includes(dismissedKey)) {
-              data._dismissed_force_keys = [...existingKeys, dismissedKey];
-              await store.query(
-                'UPDATE incident_details SET data = $2, updated_at = $3 WHERE incident_id = $1 AND unit_id = $4',
-                [incident.id, JSON.stringify(data), Date.now(), incident.unit_id],
-              );
-            }
-          }
-        }
-      } else if (localIncidentDetails.has(incident.id)) {
-        const data = { ...(localIncidentDetails.get(incident.id) || {}) };
-        if (data.external_id || data.external_incident_number || data.external_source) {
-          const dismissedKey = canonicalStationKey(force.station_name, {
-            districtHint: data.administrative_area || '',
-          }) || cleanStationName(force.station_name);
-          if (dismissedKey) {
-            const existingKeys = Array.isArray(data._dismissed_force_keys) ? data._dismissed_force_keys : [];
-            if (!existingKeys.includes(dismissedKey)) {
-              data._dismissed_force_keys = [...existingKeys, dismissedKey];
-              localIncidentDetails.set(incident.id, data);
-            }
-          }
-        }
-      }
+      await updateDismissedExternalForceKeys({ incident, stationName: force.station_name, action: 'add' });
     } catch (dismissErr) {
       logger.warn(`[DeleteForce] failed to record _dismissed_force_keys for ${incident.id}: ${dismissErr.message}`);
     }

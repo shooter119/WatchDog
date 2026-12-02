@@ -3,19 +3,25 @@
 // 叙事/动词/连接副词前置剥离正则（循环剥离直至稳定）
 const NARRATIVE_PREFIX_RE = /^.*?(?:接到?(?:报警|转警|警情|指令|通知)后)/;
 const VERB_PREFIX_RE = /^.*?(?:先期出动|立即出动|随后出动|已出动|共?出动|调派|调集|派出(?!所)|派往|增派|加派|增援|指令|通知|前往)/;
-const CONNECTOR_PREFIX_RE = /^(?:同时|立即|随后|随即|另外|另|并|再|又|由|共)+/;
+// 仅剥离多字连接副词；单字连接词（共/并/由/另/再/又）绝不裸剥行首（避免误伤「共和路站」「共青消防救援站」「并州路站」），
+// 仅在动词短语组合（由 VERB_PREFIX_RE 处理）或紧跟标点/空白时剥离
+const CONNECTOR_PREFIX_RE = /^(?:同时|立即|随后|随即|另外|以及|还有)+/;
+const SINGLE_CONNECTOR_DELIM_RE = /^(?:共|并|由|另|再|又)(?=[，,、；;：:\s])/;
 const LEADING_PUNCT_RE = /^[，,、；;：:\-—\s]+/;
 const TRAILING_PUNCT_RE = /[，,、；;：:\s]+$/;
 
-// 拦截纯数字或量词汇总伪站名，例如：出动4站 -> 4站、出动2站 -> 2站、三站、共3个站
-const SUMMARY_PSEUDO_STATION_RE = /^(?:共)?[0-9一二三四五六七八九十两百千]+(?:个)?(?:站|队|支队|大队|中队|车|人)$/;
+// 拦截明确汇总语境伪站名（含「共」/「个」量词或阿拉伯数字汇总，如「4站」「2站」「共3个站」「三个站」），
+// 以及中文数字汇总词（如「三站」「两队」），同时保留「一中队」「二中队」「特勤一站」等真实番号队站不被误杀
+const SUMMARY_PSEUDO_EXPLICIT_RE = /^(?:共[0-9一二三四五六七八九十两百千]+|[0-9一二三四五六七八九十两百千]+个|[0-9]+)(?:个)?(?:站|队|支队|大队|中队|车|人)$/;
+const SUMMARY_PSEUDO_CN_UNIT_RE = /^(?:[一二三四五六七八九十两百千]+(?:站|支队|大队|车|人)|两队)$/;
 
 // 队站特征后缀（用于 0车0人 条目的合法性判定与区划剥离保护）
 const FIRE_STATION_SUFFIX_RE = /(?:消防救援站|消防救援大队|消防救援支队|特勤消防站|特勤站|战保站|消防站|专职消防队|专职队|微型消防站|义务消防队|应急救援队|救援队|消防队|中队|大队|支队|站|产业园|化工园|集聚区|园区)$/;
 const CANONICAL_SUFFIX_STRIP_RE = /(?:消防救援站|消防救援大队|消防救援支队|特勤消防站|特勤站|战保站|消防站|专职消防队|专职队|微型消防站|义务消防队|应急救援队|救援队|消防队|中队|大队|支队|站)$/;
 
-// 通用行政区划前缀兜底（如 XX省/XX市/XX区/XX县）
+// 通用行政区划前缀兜底（无 hint 时兜底 XX省/XX市/XX区/XX县；有 hint 时仅允许剥离公共省/市上级，绝不盲剥他区/他县）
 const GENERIC_ADMIN_PREFIX_RE = /^[\u4e00-\u9fa5]{2,4}(?:省|市|区|县)/;
+const GENERIC_UPPER_ADMIN_PREFIX_RE = /^[\u4e00-\u9fa5]{2,4}(?:省|市)/;
 
 function normalizeWhitespace(raw) {
   return String(raw == null ? '' : raw)
@@ -34,7 +40,8 @@ function isSummaryPseudoStationName(name) {
     return true;
   }
   if (/^\d+$/.test(compact)) return true;
-  if (SUMMARY_PSEUDO_STATION_RE.test(compact)) return true;
+  if (SUMMARY_PSEUDO_EXPLICIT_RE.test(compact)) return true;
+  if (SUMMARY_PSEUDO_CN_UNIT_RE.test(compact)) return true;
   return false;
 }
 
@@ -54,6 +61,7 @@ function cleanStationName(raw) {
     s = s.replace(NARRATIVE_PREFIX_RE, '');
     s = s.replace(VERB_PREFIX_RE, '');
     s = s.replace(CONNECTOR_PREFIX_RE, '');
+    s = s.replace(SINGLE_CONNECTOR_DELIM_RE, '');
     s = s.replace(LEADING_PUNCT_RE, '').replace(TRAILING_PUNCT_RE, '').trim();
     if (s === prev) break;
   }
@@ -163,30 +171,44 @@ function canonicalStationKey(name, { districtHint = '', brigadeHint = '' } = {})
 
   let key = cleaned.replace(/\s+/g, '');
 
-  // 1. 动态剥离辖区行政区划前缀（最多剥离两层，如「示例市青川县星河路站」->「星河路站」）
+  // 1. 动态剥离辖区行政区划前缀：
+  //    - 当存在 districtHint 或 brigadeHint 时，仅剥离匹配当前辖区（或公共省/市上级）的前缀，
+  //      严禁再无条件盲剥其他区/县前缀（防止跨区增援时把「青川县高新站」与「邻水县高新站」误合并）；
+  //    - 仅当无任何辖区 hint 时，才启用通用省/市/区/县前缀兜底。
   const prefixes = buildAdminPrefixCandidates({ districtHint, brigadeHint });
-  for (let pass = 0; pass < 2; pass++) {
-    let stripped = false;
-    for (const prefix of prefixes) {
-      if (prefix && key.startsWith(prefix)) {
-        const remainder = key.slice(prefix.length);
-        if (isValidRemainderAfterPrefixStrip(remainder)) {
-          key = remainder;
-          stripped = true;
-          break;
+  if (prefixes.length > 0) {
+    for (let pass = 0; pass < 3; pass++) {
+      let stripped = false;
+      for (const prefix of prefixes) {
+        if (prefix && key.startsWith(prefix)) {
+          const remainder = key.slice(prefix.length);
+          if (isValidRemainderAfterPrefixStrip(remainder)) {
+            key = remainder;
+            stripped = true;
+            break;
+          }
         }
       }
+      if (!stripped) {
+        const upperMatch = key.match(GENERIC_UPPER_ADMIN_PREFIX_RE);
+        if (upperMatch) {
+          const remainder = key.slice(upperMatch[0].length);
+          if (isValidRemainderAfterPrefixStrip(remainder)) {
+            key = remainder;
+            stripped = true;
+          }
+        }
+      }
+      if (!stripped) break;
     }
-    if (!stripped) break;
-  }
-
-  // 2. 通用兜底剥离 XX省/XX市/XX区/XX县 前缀
-  for (let pass = 0; pass < 2; pass++) {
-    const match = key.match(GENERIC_ADMIN_PREFIX_RE);
-    if (!match) break;
-    const remainder = key.slice(match[0].length);
-    if (!isValidRemainderAfterPrefixStrip(remainder)) break;
-    key = remainder;
+  } else {
+    for (let pass = 0; pass < 2; pass++) {
+      const match = key.match(GENERIC_ADMIN_PREFIX_RE);
+      if (!match) break;
+      const remainder = key.slice(match[0].length);
+      if (!isValidRemainderAfterPrefixStrip(remainder)) break;
+      key = remainder;
+    }
   }
 
   // 3. 统一常见消防站后缀变体（要求剥除后缀后仍至少有 2 个字，避免把「消防站」变成「站」）

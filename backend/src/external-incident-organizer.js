@@ -529,11 +529,11 @@ function parseStructuredForces({
         });
       } else {
         prev.station_name = choosePreferredStationDisplayName(prev.station_name, stationName, key);
-        if (vehicleCount != null && (prev.vehicle_count == null || vehicleCount > 0)) {
-          if (prev.vehicle_count == null) prev.vehicle_count = vehicleCount;
+        if (vehicleCount != null && (prev.vehicle_count == null || (prev.vehicle_count === 0 && vehicleCount > 0))) {
+          prev.vehicle_count = vehicleCount;
         }
-        if (personnelCount != null && (prev.personnel_count == null || personnelCount > 0)) {
-          if (prev.personnel_count == null) prev.personnel_count = personnelCount;
+        if (personnelCount != null && (prev.personnel_count == null || (prev.personnel_count === 0 && personnelCount > 0))) {
+          prev.personnel_count = personnelCount;
         }
         if (dep === 'mobilized') prev.deployment_status = 'mobilized';
       }
@@ -566,7 +566,7 @@ function parseStructuredForces({
   // 1. 解析文本中明确提到的“某站/某队/产业园出动X车（车型）Y人”
   // 先避免前置动词被贪婪吃入，并对捕获站名做 cleanStationName 清洗与伪站名拦截
   const desc = String(incident_describe || '');
-  const mentionPattern = /(?:(?:先期|立即|随后|已|共)?出动|调派|调集|派出(?!所)|派往|增派|加派|增援|指令|通知|前往)?([\u4e00-\u9fa5A-Za-z0-9]{2,24}?(?:消防救援站|专职消防队|专职队|特勤消防站|特勤站|战保站|消防站|中队|站|产业园|化工园|集聚区))\s*(?:出动\s*)?(\d{1,2})\s*车(?:\s*[（(][^）)\n]{1,40}[）)])?(?:\s*(\d{1,3})\s*人(?!被困|受伤|伤亡|死亡))?/g;
+  const mentionPattern = /(?:(?:同时|立即|随后|随即|另外|另|由|再|又)\s*)?(?:(?:先期|立即|随后|已|共)?出动|调派|调集|派出(?!所)|派往|增派|加派|增援|指令|通知|前往)?([\u4e00-\u9fa5A-Za-z0-9]{2,24}?(?:消防救援站|专职消防队|专职队|特勤消防站|特勤站|战保站|消防站|中队|站|产业园|化工园|集聚区))\s*(?:出动\s*)?(\d{1,2})\s*车(?:\s*[（(][^）)\n]{1,40}[）)])?(?:\s*(\d{1,3})\s*人(?!被困|受伤|伤亡|死亡))?/g;
   for (const match of desc.matchAll(mentionPattern)) {
     const stationName = cleanParsedStationName(match[1]);
     if (stationName) {

@@ -401,6 +401,75 @@ test('端到端 3 轮真实场景还原: homeinfo -> 草稿误写 -> 终稿修�
     assert.equal(finalStar.vehicle_count, 5);
     assert.equal(finalStar.personnel_count, 22);
     assert.ok(!finalView.forces.some((f) => f.station_name === '高新站'));
+
+    // 恢复清理验证：手动 POST 重新添加曾删除的「高新站」后，_dismissed_force_keys 被清除且保留人工优先权
+    const reAddRes = await fetch(`${base}/api/incidents/${created.id}/forces`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Device-Id': 'device-3round-1',
+        'X-Unit-Id': 'example-county-fire-rescue',
+        'X-Unit-Code': '1001',
+        'X-Actor-Name': 'tester',
+        'X-Op-Id': `readd-manual-${ts}`,
+      },
+      body: JSON.stringify({
+        station_name: '高新站',
+        vehicle_count: 2,
+        personnel_count: 8,
+        vehicle_count_known: true,
+        personnel_count_known: true,
+      }),
+    });
+    assert.equal(reAddRes.status, 201);
+    const reAddedForce = await reAddRes.json();
+    assert.equal(reAddedForce.information_source, 'manual');
+
+    // 同步确认：人工恢复的高新站不会被上游改写也不重复插入
+    const syncAfterReAdd = await app._syncActiveIncidentsFromExternalForTest([round3Organized]);
+    assert.equal(syncAfterReAdd.forcesAdded, 0);
+    assert.equal(syncAfterReAdd.forcesUpdated, 0);
+
+    // 并发 DELETE 两个站点，验证 _dismissed_force_keys 均被保留、无丢更新（下一轮轮询均不再插回）
+    const targetB = finalView.forces.find((f) => f.station_name === '滨江路站');
+    const targetN = finalView.forces.find((f) => f.station_name === '南山专职队');
+    const [delB, delN] = await Promise.all([
+      fetch(`${base}/api/incidents/${created.id}/forces/${targetB.id}`, {
+        method: 'DELETE',
+        headers: {
+          'X-Device-Id': 'device-3round-1',
+          'X-Unit-Id': 'example-county-fire-rescue',
+          'X-Unit-Code': '1001',
+          'X-Actor-Name': 'tester',
+          'X-Op-Id': `del-concurrent-b-${ts}`,
+        },
+      }),
+      fetch(`${base}/api/incidents/${created.id}/forces/${targetN.id}`, {
+        method: 'DELETE',
+        headers: {
+          'X-Device-Id': 'device-3round-1',
+          'X-Unit-Id': 'example-county-fire-rescue',
+          'X-Unit-Code': '1001',
+          'X-Actor-Name': 'tester',
+          'X-Op-Id': `del-concurrent-n-${ts}`,
+        },
+      }),
+    ]);
+    assert.equal(delB.status, 200);
+    assert.equal(delN.status, 200);
+
+    const syncAfterConcurrentDel = await app._syncActiveIncidentsFromExternalForTest([round3Organized]);
+    assert.equal(syncAfterConcurrentDel.forcesAdded, 0, '并发删除的两个站点均应保留在 _dismissed_force_keys 中不被插回');
+    const afterConcurrentView = await (await fetch(`${base}/api/incidents/${created.id}`, {
+      headers: {
+        'X-Device-Id': 'device-3round-1',
+        'X-Unit-Id': 'example-county-fire-rescue',
+        'X-Unit-Code': '1001',
+      },
+    })).json();
+    assert.ok(!afterConcurrentView.forces.some((f) => f.station_name === '滨江路站'));
+    assert.ok(!afterConcurrentView.forces.some((f) => f.station_name === '南山专职队'));
+    assert.ok(afterConcurrentView.forces.some((f) => f.station_name === '高新站'));
   } finally {
     policeApiService._resetCacheForTest();
     server.close();

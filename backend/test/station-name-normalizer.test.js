@@ -20,6 +20,7 @@ const {
   mergeExtractions,
 } = require('../src/incident-extraction');
 const {
+  extractBrigadeHint,
   planActiveIncidentForceCleanup,
 } = require('../scripts/cleanup-dup-active-forces');
 
@@ -40,14 +41,24 @@ test('cleanStationName: 剥离叙事/动词/连接副词前缀并拦截汇总伪
   assert.equal(cleanStationName('0'), '');
   assert.equal(cleanStationName('null'), '');
 
-  // 不误杀合法队站名
+  // 不误杀合法队站名（含单字连接词开头与真实番号队站）
   assert.equal(cleanStationName('示例一站'), '示例一站');
   assert.equal(cleanStationName('特勤一站'), '特勤一站');
   assert.equal(cleanStationName('第一消防站'), '第一消防站');
+  assert.equal(cleanStationName('共和路站'), '共和路站');
+  assert.equal(cleanStationName('共青消防救援站'), '共青消防救援站');
+  assert.equal(cleanStationName('并州路站'), '并州路站');
+  assert.equal(cleanStationName('一中队'), '一中队');
+  assert.equal(cleanStationName('二中队'), '二中队');
+  assert.equal(cleanStationName('出动一中队'), '一中队');
+  assert.equal(cleanStationName('并调派星河路站'), '星河路站');
+  assert.equal(cleanStationName('共出动星河路站'), '星河路站');
+  assert.equal(cleanStationName('并、星河路站'), '星河路站');
 
   // 污染识别
   assert.equal(isPollutedStationName('出动星河路站'), true);
   assert.equal(isPollutedStationName('星河路站'), false);
+  assert.equal(isPollutedStationName('共和路站'), false);
 });
 
 test('isValidFireStationName: 拦截 0车0人 社会单位/学校名，保留合法消防队站', () => {
@@ -92,6 +103,15 @@ test('canonicalStationKey: 辖区前缀与常见后缀归一化，保证同站�
   // 避免把单区划名消防站过度剥离成纯后缀「站」
   assert.equal(canonicalStationKey('青川消防站', hints), '青川站');
   assert.notEqual(canonicalStationKey('林山专职队'), canonicalStationKey('灵山专职队'));
+
+  // 跨区增援保护：存在 districtHint 时，仅剥离本辖区及公共省/市前缀，严禁盲剥其他区/县前缀
+  assert.equal(canonicalStationKey('青川县高新站', { districtHint: '青川县' }), '高新站');
+  assert.equal(canonicalStationKey('示例市青川县高新站', { districtHint: '青川县' }), '高新站');
+  assert.equal(canonicalStationKey('邻水县高新站', { districtHint: '青川县' }), '邻水县高新站');
+  assert.notEqual(
+    canonicalStationKey('青川县高新站', { districtHint: '青川县' }),
+    canonicalStationKey('邻水县高新站', { districtHint: '青川县' }),
+  );
 });
 
 test('parseStructuredForces & mergeHomeInfoIntoIncident: 净化动词前缀、拦截汇总伪站名并按核心键去重合并', () => {
@@ -299,4 +319,70 @@ test('cleanup-dup-active-forces: 仅合并全 external_sync 冲突组，保留�
   assert.equal(g2.merged.vehicle_count, 4);
   assert.equal(g2.merged.personnel_count, 18);
   assert.equal(g2.remove.length, 1);
+});
+
+test('parseStructuredForces: 同站 0 车/0 人占位可被后续正整数覆盖', () => {
+  const res = parseStructuredForces({
+    district_name: '青川县',
+    dispatched_forces: [
+      { station_name: '青川星河路站', vehicle_count: 0, personnel_count: 0, deployment_status: 'dispatched' },
+      { station_name: '星河路站', vehicle_count: 3, personnel_count: 15, deployment_status: 'mobilized' },
+    ],
+  });
+  assert.equal(res.length, 1);
+  assert.equal(res[0].station_name, '星河路站');
+  assert.equal(res[0].vehicle_count, 3);
+  assert.equal(res[0].personnel_count, 15);
+  assert.equal(res[0].deployment_status, 'mobilized');
+});
+
+test('cleanup-dup-active-forces: extractBrigadeHint 与 unit_station_id 跨组唯一约束防护', () => {
+  assert.equal(extractBrigadeHint({ situation: '青川大队指挥中心接到报警称厂房起火' }), '青川大队');
+  assert.equal(extractBrigadeHint({ brigade_name: '青川县消防救援大队' }), '青川县消防救援大队');
+
+  // 若某个 preset.unit_station_id 已被本警情其他未合并行占用，则合并组回填时不得复用该 unit_station_id
+  const plan = planActiveIncidentForceCleanup([
+    {
+      id: 'f-other',
+      station_name: '南山专职队',
+      unit_station_id: 'us-shared',
+      vehicle_count: 1,
+      vehicle_count_known: true,
+      personnel_count: 5,
+      personnel_count_known: true,
+      information_source: 'manual',
+      updated_at: 1000,
+    },
+    {
+      id: 'f-dup-1',
+      station_name: '青川星河路站',
+      unit_station_id: null,
+      vehicle_count: 3,
+      vehicle_count_known: true,
+      personnel_count: 0,
+      personnel_count_known: false,
+      information_source: 'external_sync',
+      updated_at: 1000,
+    },
+    {
+      id: 'f-dup-2',
+      station_name: '星河路站',
+      unit_station_id: null,
+      vehicle_count: 3,
+      vehicle_count_known: true,
+      personnel_count: 15,
+      personnel_count_known: true,
+      information_source: 'external_sync',
+      updated_at: 2000,
+    },
+  ], {
+    brigadeHint: '青川大队',
+    presetStations: [
+      { id: 'us-shared', name: '星河路站', kind: 'unit' },
+    ],
+  });
+
+  assert.equal(plan.mergeGroups.length, 1);
+  assert.equal(plan.mergeGroups[0].merged.station_name, '星河路站');
+  assert.equal(plan.mergeGroups[0].merged.unit_station_id, null, '已被其他行占用的 unit_station_id 不得重复回填');
 });

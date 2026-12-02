@@ -7,6 +7,16 @@ const {
   canonicalStationKey,
 } = require('../src/station-name-normalizer');
 
+function extractBrigadeHint(detailData = {}) {
+  if (!detailData || typeof detailData !== 'object') return '';
+  if (typeof detailData.brigade_name === 'string' && detailData.brigade_name.trim()) {
+    return detailData.brigade_name.trim();
+  }
+  const combined = `${detailData.situation || ''} ${detailData.raw_merged_text || ''}`;
+  const match = combined.match(/([\u4e00-\u9fa5]{2,8}(?:消防救援大队|消防大队|消防救援支队|消防支队|大队|支队))/);
+  return match ? match[1] : '';
+}
+
 function isKnownFlag(val) {
   return val !== false && val !== 0;
 }
@@ -62,6 +72,18 @@ function planActiveIncidentForceCleanup(forces = [], {
   const mergeGroups = [];
   const skippedGroups = [];
 
+  // 记录同警情内已被所有行占用的 unit_station_id（映射为持有的 force.id 集合），
+  // 回填 preset.unit_station_id 前校验不与其他组冲突，防止触发唯一约束
+  const unitStationOwners = new Map();
+  for (const f of Array.isArray(forces) ? forces : []) {
+    if (f?.unit_station_id) {
+      const owners = unitStationOwners.get(f.unit_station_id) || new Set();
+      owners.add(f.id);
+      unitStationOwners.set(f.unit_station_id, owners);
+    }
+  }
+  const claimedUnitStationIds = new Set();
+
   for (const [canonicalKey, group] of groups.entries()) {
     if (group.length < 2) continue;
 
@@ -85,6 +107,7 @@ function planActiveIncidentForceCleanup(forces = [], {
     });
     const keep = sortedForKeep[0];
     const remove = sortedForKeep.slice(1);
+    const groupIds = new Set(group.map((f) => f.id));
 
     // 按更新时间降序挑选最新有效车次与人数
     const byRecency = [...group].sort((a, b) => {
@@ -118,7 +141,18 @@ function planActiveIncidentForceCleanup(forces = [], {
       : (keep.deployment_status || 'dispatched');
 
     const stationId = group.find((f) => f.station_id)?.station_id || preset?.station_id || null;
-    const unitStationId = group.find((f) => f.unit_station_id)?.unit_station_id || preset?.unit_station_id || null;
+    const existingGroupUnitStationId = group.find((f) => f.unit_station_id)?.unit_station_id || null;
+    let unitStationId = existingGroupUnitStationId;
+    if (!unitStationId && preset?.unit_station_id) {
+      const owners = unitStationOwners.get(preset.unit_station_id);
+      const ownedByOtherGroup = owners && [...owners].some((id) => !groupIds.has(id));
+      if (!ownedByOtherGroup && !claimedUnitStationIds.has(preset.unit_station_id)) {
+        unitStationId = preset.unit_station_id;
+      }
+    }
+    if (unitStationId) {
+      claimedUnitStationIds.add(unitStationId);
+    }
 
     mergeGroups.push({
       canonical_key: canonicalKey,
@@ -173,6 +207,7 @@ async function runCleanupCli(argv = process.argv.slice(2)) {
     );
     const detailData = detailRows[0]?.data || {};
     const districtHint = detailData.administrative_area || '';
+    const brigadeHint = extractBrigadeHint(detailData);
 
     let presetStations = [];
     if (incident.unit_id) {
@@ -189,6 +224,7 @@ async function runCleanupCli(argv = process.argv.slice(2)) {
 
     const { mergeGroups, skippedGroups } = planActiveIncidentForceCleanup(forces, {
       districtHint,
+      brigadeHint,
       presetStations,
     });
 
@@ -331,6 +367,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  extractBrigadeHint,
   planActiveIncidentForceCleanup,
   runCleanupCli,
 };
