@@ -75,3 +75,54 @@ test('4+1 单位类型模板均指向有效标准分项，且所有 displayLabel
     assert.ok(Object.hasOwn(shape.SCHEMA.fieldLabels, key), `displayLabels 包含未知字段 ${key}`);
   }
 });
+
+test('重点单位条目支持 linkedHazmats 关联危化品库：保留、去重、兼容历史空值与严格校验', () => {
+  const data = shape.emptyContent();
+  data.hazards.push({
+    kind: 'storageTank',
+    title: '1号液氨储罐',
+    body: '',
+    fields: { tankNumber: 'T-101', composition: '液氨', quantity: '20吨' },
+    sources: [],
+    linkedHazmats: [
+      { id: 'seed_nh3_1005', name: '液氨', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+      { id: 'seed_nh3_1005', name: '液氨（重复）', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+      { id: 'seed_cl2_1017', name: '液氯', unNumber: null, hazardClass: undefined },
+    ],
+  });
+  data.hazards.push({
+    kind: 'warehouseStock',
+    title: '历史纯文本库存',
+    body: '',
+    fields: { warehouseName: '甲类库', composition: '乙醇' },
+    sources: [],
+  });
+  const normalized = shape.content(data);
+  assert.deepEqual(normalized.hazards[0].linkedHazmats, [
+    { id: 'seed_nh3_1005', name: '液氨', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+    { id: 'seed_cl2_1017', name: '液氯', unNumber: '', hazardClass: '' },
+  ]);
+  assert.equal(Object.hasOwn(normalized.hazards[1], 'linkedHazmats'), false);
+
+  // 非法 linkedHazmats 均被拒绝
+  const invalidPayloads = [
+    'not-array',
+    Array.from({ length: 31 }, (_, i) => ({ id: `h_${i}`, name: `化学品${i}` })),
+    [null],
+    [{ id: '', name: '缺ID' }],
+    [{ id: 'bad\nid', name: '含控制字符' }],
+    [{ id: 'h_1', name: '' }],
+    [{ id: 'h_1', name: '合法', unNumber: 1005 }],
+  ];
+  for (const linkedHazmats of invalidPayloads) {
+    const bad = shape.emptyContent();
+    bad.hazards.push({
+      kind: 'storageTank',
+      title: '测试罐',
+      fields: {},
+      sources: [],
+      linkedHazmats,
+    });
+    assert.throws(() => shape.content(bad), { code: 'KEY_SITE_INVALID' });
+  }
+});

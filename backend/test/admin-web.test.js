@@ -751,3 +751,81 @@ test('移动端深度优化回归：汉堡导航抽屉、宽表移动卡片视�
     /拖拽/,
   );
 });
+
+test('重点单位管理台关联危化品库：模型序列化、智能辅助填充不覆盖手写、候选检索与去重', async () => {
+  const modelMod = await import(pathToFileURL(path.join(adminDir, 'js', 'views', 'sites', 'model.js')).href);
+  const pickerMod = await import(pathToFileURL(path.join(adminDir, 'js', 'views', 'sites', 'hazmat-picker.js')).href);
+
+  assert.equal(modelMod.isHazmatLinkableSection('hazards', 'storageTank'), true);
+  assert.equal(modelMod.isHazmatLinkableSection('hazards', null), true);
+  assert.equal(modelMod.isHazmatLinkableSection('cards', 'productionUnit'), true);
+  assert.equal(modelMod.isHazmatLinkableSection('cards', 'keyHazardArea'), true);
+  assert.equal(modelMod.isHazmatLinkableSection('organization', 'contact'), false);
+
+  const nh3 = {
+    id: 'seed_nh3_1005',
+    name_cn: '液氨',
+    aliases: ['无水氨', '氨气'],
+    un_number: '1005',
+    danger_category: '2.3类有毒气体',
+    forbidden_agents: '严禁向液氨池直接喷射直流水',
+    danger_summary: '有毒、腐蚀性、易燃气体',
+  };
+  const na = {
+    id: 'seed_na_1428',
+    name_cn: '金属钠',
+    aliases: ['钠'],
+    un_number: '1428',
+    danger_category: '4.3类遇湿易燃物品',
+  };
+
+  let linked = modelMod.addLinkedHazmat([], nh3);
+  linked = modelMod.addLinkedHazmat(linked, nh3); // 去重
+  assert.equal(linked.length, 1);
+  assert.deepEqual(linked[0], {
+    id: 'seed_nh3_1005',
+    name: '液氨',
+    unNumber: '1005',
+    hazardClass: '2.3类有毒气体',
+  });
+
+  // 辅助填充：仅填空白字段，绝不覆盖已有手写内容
+  const recBlank = { title: '', fields: {} };
+  const filledBlank = modelMod.applyHazmatAutofill(recBlank, nh3, ['composition', 'extinguishingTaboo', 'risk']);
+  assert.equal(filledBlank.title, true);
+  assert.deepEqual(filledBlank.fields, ['composition', 'extinguishingTaboo', 'risk']);
+  assert.equal(recBlank.title, '液氨');
+  assert.equal(recBlank.fields.composition, '液氨');
+  assert.equal(recBlank.fields.extinguishingTaboo, nh3.forbidden_agents);
+
+  const recCustom = { title: '东区1号氨罐', fields: { composition: '高纯液氨', risk: '自写风险' } };
+  const filledCustom = modelMod.applyHazmatAutofill(recCustom, nh3, ['composition', 'extinguishingTaboo', 'risk']);
+  assert.equal(filledCustom.title, false);
+  assert.deepEqual(filledCustom.fields, ['extinguishingTaboo']);
+  assert.equal(recCustom.title, '东区1号氨罐');
+  assert.equal(recCustom.fields.composition, '高纯液氨');
+  assert.equal(recCustom.fields.risk, '自写风险');
+
+  // 序列化：仅有关联危化品的条目也不视为空壳
+  const serialized = modelMod.serializeModuleEntries('hazards', [{
+    kind: 'storageTank',
+    title: '',
+    body: '',
+    fields: {},
+    linkedHazmats: linked,
+    originalSources: [],
+    removed: false,
+  }]);
+  assert.equal(serialized.length, 1);
+  assert.equal(serialized[0].title, '液氨');
+  assert.deepEqual(serialized[0].linkedHazmats, linked);
+
+  // 移除关联
+  assert.deepEqual(modelMod.removeLinkedHazmat(linked, 'seed_nh3_1005'), []);
+
+  // 候选过滤：按 UN、别名检索并排除已选
+  const catalog = [nh3, na];
+  assert.equal(pickerMod.filterHazmatCatalog(catalog, 'UN1428', new Set())[0].id, 'seed_na_1428');
+  assert.equal(pickerMod.filterHazmatCatalog(catalog, '无水氨', new Set())[0].id, 'seed_nh3_1005');
+  assert.equal(pickerMod.filterHazmatCatalog(catalog, '液氨', new Set(['seed_nh3_1005'])).length, 0);
+});

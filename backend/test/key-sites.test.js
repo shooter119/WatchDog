@@ -542,3 +542,45 @@ test('GET /api/key-sites 与 recent 返回已发布关联的 panoramaCount，忽
   // 清理未完成的 queued 附件状态，避免影响后续测试
   await finishAttachment(attUnready.id);
 });
+
+test('重点单位危化品关联 linkedHazmats 经草稿保存与发布完整持久化并透传至 App 端', async () => {
+  const site = await create('危化品关联合成单位');
+  const data = shape.emptyContent();
+  data.hazards.push({
+    kind: 'storageTank',
+    title: '液氨球罐 T-01',
+    body: '',
+    fields: { tankNumber: 'T-01', composition: '液氨', quantity: '30吨' },
+    sources: [],
+    linkedHazmats: [
+      { id: 'seed_nh3_1005', name: '液氨', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+    ],
+  });
+  data.cards.push({
+    kind: 'productionUnit',
+    title: '合成氨车间',
+    body: '',
+    fields: { location: '厂区北侧', chemicals: '液氨、甲醇' },
+    sources: [],
+    linkedHazmats: [
+      { id: 'seed_nh3_1005', name: '液氨', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+      { id: 'seed_ch3oh_1230', name: '甲醇', unNumber: '1230', hazardClass: '3类易燃液体' },
+    ],
+  });
+
+  const draft = await sites.draft('manager', site.id);
+  const saved = await request(`/api/admin/key-sites/${site.id}/draft`, {
+    session: manager,
+    method: 'PUT',
+    body: { revision: draft.draft.revision, content: data },
+  });
+  assert.equal(saved.status, 200);
+  await publish(site);
+
+  const published = await (await request(`/api/key-sites/${site.id}`, { session: null, member: 'reader' })).json();
+  assert.deepEqual(published.content.hazards[0].linkedHazmats, [
+    { id: 'seed_nh3_1005', name: '液氨', unNumber: '1005', hazardClass: '2.3类有毒气体' },
+  ]);
+  assert.equal(published.content.cards[0].linkedHazmats.length, 2);
+  assert.equal(published.content.cards[0].linkedHazmats[1].id, 'seed_ch3oh_1230');
+});

@@ -1281,6 +1281,150 @@
     }
   }
 
+  /* Key-site <-> Hazmat catalog linker */
+  .hazmat-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-muted);
+  }
+
+  .hazmat-chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .hazmat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 4px 6px 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .hazmat-chip-un {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--caution-bg, rgba(217, 119, 6, 0.12));
+    color: var(--caution-text, #b45309);
+    white-space: nowrap;
+  }
+
+  .hazmat-chip-name {
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .hazmat-chip-class {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .hazmat-chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .hazmat-chip-remove:hover {
+    background: var(--surface-muted);
+    color: var(--alarm-text);
+  }
+
+  .hazmat-picker-search-wrap {
+    position: relative;
+  }
+
+  .hazmat-picker-dropdown {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 280px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14));
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .hazmat-picker-status {
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .hazmat-picker-error {
+    color: var(--alarm-text);
+  }
+
+  .hazmat-picker-option {
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    color: var(--text-primary);
+  }
+
+  .hazmat-picker-option:hover,
+  .hazmat-picker-option:focus-visible {
+    background: var(--surface-muted);
+    outline: none;
+  }
+
+  .hazmat-picker-option-main {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+
+  .hazmat-picker-option-meta {
+    font-size: 12px;
+    color: var(--text-secondary);
+    word-break: break-word;
+  }
+
   /* Disable hover-only risk popover on touch devices; row tap opens full drawer */
   @media (hover: none) {
     .hazmat-risk-popover {

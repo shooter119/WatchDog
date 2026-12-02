@@ -7,6 +7,8 @@ import '../data/models/key_sites.dart';
 import 'key_site_document_page.dart';
 import 'key_site_entry_cards.dart';
 import 'key_site_gate.dart';
+import 'key_site_hazmat_resolver.dart';
+import 'key_site_hazmat_widgets.dart';
 import 'key_site_panorama_page.dart';
 import 'key_site_tactical_helpers.dart';
 
@@ -68,6 +70,26 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
   final Map<int, GlobalKey> _planItemKeys = <int, GlobalKey>{};
   String _query = '';
   String _selectedKind = '';
+  KeySiteHazmatCatalog _hazmatCatalog = KeySiteHazmatCatalog(const []);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.module == 'hazards' || widget.module == 'cards') {
+      _loadHazmatCatalog();
+    }
+  }
+
+  Future<void> _loadHazmatCatalog() async {
+    try {
+      final items = await widget.gateway.effectiveHazmatLocalStore
+          .loadAllActive();
+      if (!mounted) return;
+      setState(() => _hazmatCatalog = KeySiteHazmatCatalog(items));
+    } catch (_) {
+      // 本地词库异常时静默降级，仍保留显式关联展示与友好提示
+    }
+  }
 
   @override
   void dispose() {
@@ -78,13 +100,17 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
   bool _matchesQuery(KeySiteEntry entry) {
     if (widget.module != 'hazards' || _query.trim().isEmpty) return true;
     final needle = _query.trim().toLowerCase();
+    final linkedText = entry.linkedHazmats
+        .map((h) => '${h.name} ${h.unNumber} ${h.hazardClass}')
+        .join(' ');
     final haystack =
         '${entry.title} '
         '${entry.fields['location'] ?? ''} '
         '${entry.fields['warehouseName'] ?? ''} '
         '${entry.fields['tankNumber'] ?? ''} '
         '${entry.fields['composition'] ?? ''} '
-        '${entry.fields['specialRiskType'] ?? ''}'
+        '${entry.fields['specialRiskType'] ?? ''} '
+        '$linkedText'
             .toLowerCase();
     return haystack.contains(needle);
   }
@@ -260,6 +286,16 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
                   : null,
               entry: indexed.value,
               module: widget.module,
+              resolvedHazmats: _hazmatCatalog.resolveForEntry(
+                indexed.value,
+                module: widget.module,
+              ),
+              onTapHazmat: (target) => handleKeySiteHazmatTap(
+                context,
+                target,
+                onOpenHazmat: widget.gateway.onOpenHazmat,
+                sourceSiteName: widget.site.name,
+              ),
               mapActionBuilder: widget.module == 'maps'
                   ? (source) => _buildMapButton(context, source)
                   : null,

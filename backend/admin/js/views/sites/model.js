@@ -8,6 +8,87 @@ export const REPEATABLE_KINDS = new Set([
   'storageLogistics',
 ]);
 
+export const HAZMAT_LINKABLE_KINDS = new Set([
+  'storageTank',
+  'warehouseStock',
+  'storageLogistics',
+  'productionUnit',
+  'keyHazardArea',
+]);
+
+export function isHazmatLinkableSection(module, kind) {
+  if (module === 'hazards') return true;
+  return Boolean(kind && HAZMAT_LINKABLE_KINDS.has(kind));
+}
+
+export function normalizeLinkedHazmatList(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id ?? '').trim();
+    const name = String(raw.name ?? raw.name_cn ?? '').trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const unNumber = String(raw.unNumber ?? raw.un_number ?? '').trim().slice(0, 32);
+    const hazardClass = String(raw.hazardClass ?? raw.danger_category ?? '').trim().slice(0, 120);
+    out.push({ id: id.slice(0, 128), name: name.slice(0, 160), unNumber, hazardClass });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+export function addLinkedHazmat(list, item) {
+  const current = normalizeLinkedHazmatList(list);
+  const candidate = normalizeLinkedHazmatList([item])[0];
+  if (!candidate) return current;
+  if (current.some((x) => x.id === candidate.id)) return current;
+  if (current.length >= 30) return current;
+  return [...current, candidate];
+}
+
+export function removeLinkedHazmat(list, id) {
+  const target = String(id ?? '').trim();
+  return normalizeLinkedHazmatList(list).filter((x) => x.id !== target);
+}
+
+/**
+ * 关联危化品后，仅在对应字段为空时自动辅助填充，绝不覆盖管理员已手写的内容。
+ * 返回本次发生自动填充的字段集合（如 { title: true, fields: ['composition', 'risk'] }）。
+ */
+export function applyHazmatAutofill(rec, hazmat, fieldKeys = []) {
+  const changed = { title: false, fields: [] };
+  if (!rec || !hazmat) return changed;
+  const name = String(hazmat.name_cn ?? hazmat.name ?? '').trim();
+  const forbidden = String(hazmat.forbidden_agents ?? '').trim();
+  const dangerSummary = String(hazmat.danger_summary ?? '').trim();
+  const keySet = new Set(fieldKeys || []);
+  rec.fields = rec.fields && typeof rec.fields === 'object' ? rec.fields : {};
+
+  if (name && !String(rec.title ?? '').trim()) {
+    rec.title = name;
+    changed.title = true;
+  }
+  if (name && keySet.has('composition') && !String(rec.fields.composition ?? '').trim()) {
+    rec.fields.composition = name;
+    changed.fields.push('composition');
+  }
+  if (name && keySet.has('chemicals') && !String(rec.fields.chemicals ?? '').trim()) {
+    rec.fields.chemicals = name;
+    changed.fields.push('chemicals');
+  }
+  if (forbidden && keySet.has('extinguishingTaboo') && !String(rec.fields.extinguishingTaboo ?? '').trim()) {
+    rec.fields.extinguishingTaboo = forbidden;
+    changed.fields.push('extinguishingTaboo');
+  }
+  if (dangerSummary && keySet.has('risk') && !String(rec.fields.risk ?? '').trim()) {
+    rec.fields.risk = dangerSummary;
+    changed.fields.push('risk');
+  }
+  return changed;
+}
+
 export const CONTENT_MODULES = ['maps', 'plans', 'cards', 'organization', 'hazards'];
 
 export const MODULE_META = {
@@ -95,6 +176,7 @@ export function isEntryMeaningful(entry) {
   const fields = entry.fields && typeof entry.fields === 'object' ? entry.fields : {};
   if (Object.values(fields).some((v) => String(v ?? '').trim().length > 0)) return true;
   if (Array.isArray(entry.sources) && entry.sources.length > 0) return true;
+  if (Array.isArray(entry.linkedHazmats) && entry.linkedHazmats.length > 0) return true;
   return false;
 }
 
@@ -284,18 +366,21 @@ export function serializeModuleEntries(module, records) {
       sources = Array.isArray(rec.originalSources) ? rec.originalSources.slice(0, 30) : [];
     }
 
-    // 彻底拦截空壳条目：既无任何有效字段、又无正文、又无附件来源时不序列化入库
-    if (!hasFieldValue && !body && sources.length === 0) {
+    const linkedHazmats = normalizeLinkedHazmatList(rec.linkedHazmats);
+
+    // 彻底拦截空壳条目：既无任何有效字段、又无正文、又无附件来源、又无关联危化品时不序列化入库
+    if (!hasFieldValue && !body && sources.length === 0 && linkedHazmats.length === 0) {
       continue;
     }
 
     const entry = {
-      title: title || rec.defaultTitle || '未命名条目',
+      title: title || rec.defaultTitle || linkedHazmats[0]?.name || '未命名条目',
       body,
       fields,
       sources,
     };
     if (rec.kind) entry.kind = rec.kind;
+    if (linkedHazmats.length > 0) entry.linkedHazmats = linkedHazmats;
     output.push(entry);
   }
   return output;

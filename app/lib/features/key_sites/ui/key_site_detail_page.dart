@@ -6,6 +6,8 @@ import '../../../design_system/design_system.dart';
 import '../data/models/key_site_panorama.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_gate.dart';
+import 'key_site_hazmat_resolver.dart';
+import 'key_site_hazmat_widgets.dart';
 import 'key_site_module_page.dart';
 import 'key_site_panorama_page.dart';
 import 'key_site_tactical_helpers.dart';
@@ -61,11 +63,24 @@ class _KeySiteDetailLoader extends StatefulWidget {
 
 class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
   late Future<KeySiteVersion> _data;
+  KeySiteHazmatCatalog _hazmatCatalog = KeySiteHazmatCatalog(const []);
 
   @override
   void initState() {
     super.initState();
     _data = _load();
+    _loadHazmatCatalog();
+  }
+
+  Future<void> _loadHazmatCatalog() async {
+    try {
+      final items = await widget.gateway.effectiveHazmatLocalStore
+          .loadAllActive();
+      if (!mounted) return;
+      setState(() => _hazmatCatalog = KeySiteHazmatCatalog(items));
+    } catch (_) {
+      // 本地危化品词库不可用时静默降级，仍展示显式关联项并在点击时给出提示
+    }
   }
 
   Future<KeySiteVersion> _load() async {
@@ -97,8 +112,16 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
             return const StatePlaceholder.loading(message: '正在加载重点单位资料...');
           }
           final site = snapshot.data!;
+          final resolvedHazmats = _hazmatCatalog.resolveForSite(site);
           return KeySiteDetailContent(
             site: site,
+            resolvedHazmats: resolvedHazmats,
+            onTapHazmat: (target) => handleKeySiteHazmatTap(
+              context,
+              target,
+              onOpenHazmat: widget.gateway.onOpenHazmat,
+              sourceSiteName: site.name,
+            ),
             onOpenModule: (moduleKey) {
               Navigator.push<void>(
                 context,
@@ -138,11 +161,15 @@ class KeySiteDetailContent extends StatelessWidget {
     required this.site,
     required this.onOpenModule,
     this.onOpenPanorama,
+    this.resolvedHazmats = const <ResolvedKeySiteHazmat>[],
+    this.onTapHazmat,
   });
 
   final KeySiteVersion site;
   final ValueChanged<String> onOpenModule;
   final VoidCallback? onOpenPanorama;
+  final List<ResolvedKeySiteHazmat> resolvedHazmats;
+  final ValueChanged<ResolvedKeySiteHazmat>? onTapHazmat;
 
   String _formatPublishedAt(int millis) {
     if (millis <= 0) return '未知时间';
@@ -272,9 +299,16 @@ class KeySiteDetailContent extends StatelessWidget {
           const SizedBox(height: DsSpacing.md),
           KeySiteQuickBriefCard(snapshot: snapshot),
         ],
+        if (resolvedHazmats.isNotEmpty && onTapHazmat != null) ...<Widget>[
+          const SizedBox(height: DsSpacing.md),
+          KeySiteHazmatSummaryCard(
+            hazmats: resolvedHazmats,
+            onTapHazmat: onTapHazmat!,
+          ),
+        ],
         if (panoramas.isNotEmpty) ...<Widget>[
           const SizedBox(height: DsSpacing.md),
-          _KeySitePanoramaEntryCard(
+          KeySitePanoramaEntryCard(
             scenes: panoramas,
             onTap: onOpenPanorama ?? () => onOpenModule('maps'),
           ),
@@ -400,96 +434,6 @@ class _ModuleTile extends StatelessWidget {
                   color: colors.textTertiary,
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _KeySitePanoramaEntryCard extends StatelessWidget {
-  const _KeySitePanoramaEntryCard({
-    required this.scenes,
-    required this.onTap,
-  });
-
-  final List<KeySitePanoramaScene> scenes;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ds = context.ds;
-    final colors = ds.colors;
-    final typo = ds.typography;
-    final firstLabel = scenes.first.label;
-    final subtitle = scenes.length == 1
-        ? '$firstLabel · 支持 360° 拖拽缩放与全屏查看'
-        : '$firstLabel 等 ${scenes.length} 个机位 · 支持多机位切换与全屏查看';
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: DsSizes.primaryAction),
-      child: SurfaceCard(
-        key: const ValueKey<String>('key-site-panorama-entry-card'),
-        level: DsSurfaceLevel.outlined,
-        padding: DsSpacing.cardAll,
-        onTap: onTap,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.brand.withValues(alpha: 0.12),
-                borderRadius: DsRadius.borderMd,
-              ),
-              child: Icon(
-                DsIcons.compass,
-                size: DsSizes.iconMd,
-                color: colors.brandText,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Wrap(
-                    spacing: DsSpacing.xs,
-                    runSpacing: DsSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      Text(
-                        '360° 全景漫游',
-                        style: typo.title.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      StatusPill(
-                        status: DsStatus.neutral,
-                        icon: DsIcons.compass,
-                        label: '${scenes.length} 个机位',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: DsSpacing.xs),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: typo.caption.copyWith(color: colors.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: DsSpacing.sm),
-            Icon(
-              DsIcons.chevronRight,
-              size: DsSizes.iconMd,
-              color: colors.textTertiary,
             ),
           ],
         ),

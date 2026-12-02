@@ -4,6 +4,8 @@ import '../../../design_system/design_system.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_card_primitives.dart';
 import 'key_site_common_cards.dart';
+import 'key_site_hazmat_resolver.dart';
+import 'key_site_hazmat_widgets.dart';
 import 'key_site_tactical_helpers.dart';
 
 /// 重点单位模块条目的专业化实战卡片分发器（按 `kind` 定制布局，严格遵守 DS v3.0）。
@@ -13,11 +15,15 @@ class KeySiteEntryCard extends StatelessWidget {
     required this.entry,
     required this.module,
     this.mapActionBuilder,
+    this.resolvedHazmats = const <ResolvedKeySiteHazmat>[],
+    this.onTapHazmat,
   });
 
   final KeySiteEntry entry;
   final String module;
   final Widget? Function(KeySiteSource source)? mapActionBuilder;
+  final List<ResolvedKeySiteHazmat> resolvedHazmats;
+  final ValueChanged<ResolvedKeySiteHazmat>? onTapHazmat;
 
   String _f(String key) => entry.fields[key]?.trim() ?? '';
 
@@ -331,6 +337,13 @@ class KeySiteEntryCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (resolvedHazmats.isNotEmpty && onTapHazmat != null) ...<Widget>[
+              const SizedBox(height: DsSpacing.sm),
+              KeySiteEntryHazmatLinks(
+                hazmats: resolvedHazmats,
+                onTapHazmat: onTapHazmat!,
+              ),
+            ],
             if (allSpecs.isNotEmpty) ...<Widget>[
               const SizedBox(height: DsSpacing.sm),
               KeySiteCollapsibleParamsBlock(specs: allSpecs),
@@ -369,6 +382,13 @@ class KeySiteEntryCard extends StatelessWidget {
             if (nonEmpty.isNotEmpty) ...<Widget>[
               const SizedBox(height: DsSpacing.sm),
               KeySiteSmartFieldsBlock(fields: nonEmpty),
+            ],
+            if (resolvedHazmats.isNotEmpty && onTapHazmat != null) ...<Widget>[
+              const SizedBox(height: DsSpacing.sm),
+              KeySiteEntryHazmatLinks(
+                hazmats: resolvedHazmats,
+                onTapHazmat: onTapHazmat!,
+              ),
             ],
             if (module == 'maps' && mapActionBuilder != null)
               for (final source in entry.sources)

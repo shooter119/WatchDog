@@ -4,8 +4,11 @@ import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../../core/draf
 import { confirmDialog, openModal } from '../../ui/modal.js';
 import { toast } from '../../ui/toast.js';
 import { createAttachmentsPanel } from './attachments.js';
+import { createHazmatPicker } from './hazmat-picker.js';
 import { openSiteHistoryModal } from './history.js';
 import {
+  addLinkedHazmat,
+  applyHazmatAutofill,
   buildDraftSavePayload,
   buildOutlineGroups,
   buildPublishPayload,
@@ -15,8 +18,11 @@ import {
   findUnlinkedReadyPanoramas,
   getFieldLabel,
   getFieldsForRecord,
+  isHazmatLinkableSection,
   isKindRepeatable,
   MODULE_META,
+  normalizeLinkedHazmatList,
+  removeLinkedHazmat,
   sanitizeSiteProfilePayload,
   serializeModuleEntries,
 } from './model.js';
@@ -84,6 +90,7 @@ export function renderSiteEditorView({
         defaultTitle: entry.kind ? (schema?.kinds?.[entry.kind]?.label || '') : '',
         body: entry.body || '',
         fields: { ...(entry.fields || {}) },
+        linkedHazmats: normalizeLinkedHazmatList(entry.linkedHazmats),
         originalSources: origSources,
         selectedPanos,
         flatMapAttachmentId: flatSource?.attachmentId || '',
@@ -107,6 +114,7 @@ export function renderSiteEditorView({
         defaultTitle: schema?.kinds?.[activeKind]?.label || activeOutline.label,
         body: '',
         fields: {},
+        linkedHazmats: [],
         originalSources: [],
         selectedPanos: [],
         flatMapAttachmentId: '',
@@ -426,6 +434,7 @@ export function renderSiteEditorView({
       },
     });
 
+    const fieldCtrls = new Map();
     const fieldNodes = fieldKeys.map((fk) => {
       const label = getFieldLabel(schema, fk);
       const isLong = [
@@ -459,6 +468,7 @@ export function renderSiteEditorView({
             markDirtyAndPersist();
           },
         });
+      fieldCtrls.set(fk, ctrl);
       return el(
         'div',
         { className: `form-field${isLong ? ' form-span-full' : ''}` },
@@ -466,6 +476,33 @@ export function renderSiteEditorView({
         ctrl,
       );
     });
+
+    const showHazmatPicker = isHazmatLinkableSection(activeModule, rec.kind)
+      || (Array.isArray(rec.linkedHazmats) && rec.linkedHazmats.length > 0);
+    const hazmatPickerNode = showHazmatPicker
+      ? createHazmatPicker({
+        record: rec,
+        onSelect: (hazmat) => {
+          rec.linkedHazmats = addLinkedHazmat(rec.linkedHazmats, hazmat);
+          const autofilled = applyHazmatAutofill(rec, hazmat, fieldKeys);
+          if (autofilled.title) {
+            titleInput.value = rec.title;
+            summaryTitleEl.textContent = rec.title.trim() || `${activeOutline.label} #${index + 1}`;
+          }
+          for (const fk of autofilled.fields) {
+            const ctrl = fieldCtrls.get(fk);
+            if (ctrl) ctrl.value = rec.fields[fk] || '';
+          }
+          rec.isBlankTemplate = false;
+          markDirtyAndPersist();
+        },
+        onRemove: (hazmatId) => {
+          rec.linkedHazmats = removeLinkedHazmat(rec.linkedHazmats, hazmatId);
+          rec.isBlankTemplate = false;
+          markDirtyAndPersist();
+        },
+      })
+      : null;
 
     // CRITICAL P0-2 FIX: Always show body textarea for plans, and whenever body is non-empty on other modules
     const showBody = activeModule === 'plans' || Boolean(rec.body);
@@ -500,7 +537,12 @@ export function renderSiteEditorView({
         onClick: async (e) => {
           e.preventDefault();
           e.stopPropagation();
-          const hasData = Boolean(rec.title.trim() || rec.body.trim() || Object.values(rec.fields).some((v) => String(v || '').trim()));
+          const hasData = Boolean(
+            rec.title.trim()
+            || rec.body.trim()
+            || Object.values(rec.fields).some((v) => String(v || '').trim())
+            || (rec.linkedHazmats && rec.linkedHazmats.length > 0),
+          );
           if (hasData) {
             const ok = await confirmDialog({
               title: '移除此条目',
@@ -521,6 +563,7 @@ export function renderSiteEditorView({
       'div',
       { className: 'record-card-body' },
       el('div', { className: 'form-field' }, el('label', { className: 'form-label' }, '条目标题'), titleInput),
+      hazmatPickerNode,
       fieldNodes.length ? el('div', { className: 'form-grid-2' }, ...fieldNodes) : null,
       bodyField,
       activeModule === 'maps' ? renderMapSourceSelector(rec) : null,
@@ -577,6 +620,7 @@ export function renderSiteEditorView({
           defaultTitle: activeOutline.label,
           body: '',
           fields: {},
+          linkedHazmats: [],
           originalSources: [],
           selectedPanos: [],
           flatMapAttachmentId: '',
