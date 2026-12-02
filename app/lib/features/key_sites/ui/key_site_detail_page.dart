@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../design_system/design_system.dart';
 import '../data/models/key_site_panorama.dart';
 import '../data/models/key_sites.dart';
+import 'key_site_common_cards.dart';
 import 'key_site_gate.dart';
 import 'key_site_module_page.dart';
 import 'key_site_panorama_page.dart';
@@ -165,6 +166,7 @@ class KeySiteDetailContent extends StatelessWidget {
     final typo = ds.typography;
     final district = site.profile['district']?.toString().trim() ?? '';
     final siteType = site.profile['site_type']?.toString().trim() ?? '';
+    final summary = site.profile['summary']?.toString().trim() ?? '';
     final snapshot = extractTacticalSnapshot(site);
     final panoramas = extractKeySitePanoramas(site);
 
@@ -243,6 +245,7 @@ class KeySiteDetailContent extends StatelessWidget {
                 '更新于 ${_formatPublishedAt(site.publishedAt)}',
                 style: typo.captionTabular.copyWith(color: colors.textTertiary),
               ),
+              if (summary.isNotEmpty) KeySiteSummaryBlock(summary: summary),
             ],
           ),
         ),
@@ -257,16 +260,12 @@ class KeySiteDetailContent extends StatelessWidget {
           const SizedBox(height: DsSpacing.sm),
           KeySiteStatusBanner(
             status: DsStatus.caution,
-            message:
-                '已有 v${site.latestVersion}，本警情仍引用 v${site.version}。请返回警情关联区人工核对后更新。',
+            message: '已有 v${site.latestVersion}，本警情仍引用 v${site.version}。请返回警情关联区人工核对后更新。',
           ),
         ],
         if (snapshot.hasRedline) ...<Widget>[
           const SizedBox(height: DsSpacing.md),
-          KeySiteRedlineCard(
-            snapshot: snapshot,
-            onTap: () => onOpenModule('cards'),
-          ),
+          KeySiteRedlineCard(snapshot: snapshot, onTap: () => onOpenModule('cards')),
         ],
         if (snapshot.hasQuickBrief) ...<Widget>[
           const SizedBox(height: DsSpacing.md),

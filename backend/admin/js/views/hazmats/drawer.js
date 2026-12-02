@@ -29,7 +29,7 @@ function kvItem(label, value, spanFull = false) {
   );
 }
 
-export function openHazmatDrawer(item, { onEdit, onDelete }) {
+export function openHazmatDrawer(item, { onEdit, onDelete } = {}) {
   const water = waterReactivityMeta(item.water_reactivity);
   const subtitleParts = [
     item.name_en,
@@ -116,24 +116,33 @@ export function openHazmatDrawer(item, { onEdit, onDelete }) {
     ),
   );
 
-  const drawer = openDrawer({
-    title: item.name_cn || '危化品处置详情',
-    subtitle: subtitleParts.join(' · '),
-    body: sections,
-    footer: [
+  const footerButtons = [];
+  if (typeof onDelete === 'function') {
+    footerButtons.push(
       createAsyncButton('删除记录', 'btn btn-danger-outline btn-sm', async () => {
-        const deleted = await onDelete?.(item);
+        const deleted = await onDelete(item);
         if (deleted) drawer.close();
       }),
+    );
+  }
+  if (typeof onEdit === 'function') {
+    footerButtons.push(
       el('button', {
         type: 'button',
         className: 'btn btn-primary btn-sm',
         onClick: () => {
           drawer.close();
-          onEdit?.(item);
+          onEdit(item);
         },
       }, '编辑危化品'),
-    ],
+    );
+  }
+
+  const drawer = openDrawer({
+    title: item.name_cn || '危化品处置详情',
+    subtitle: subtitleParts.join(' · '),
+    body: sections,
+    footer: footerButtons.length ? footerButtons : undefined,
   });
 
   return drawer;

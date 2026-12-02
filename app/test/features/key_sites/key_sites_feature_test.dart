@@ -906,4 +906,98 @@ void main() {
       }
     });
   });
+
+  group('单位简介与防排烟/气体灭火卡片渲染', () {
+    testWidgets('KeySiteDetailContent 有 profile.summary 时展示单位简介，无简介时不展示', (tester) async {
+      final withoutSummary = _sampleSite();
+      await tester.pumpWidget(
+        _wrapDs(
+          Scaffold(
+            body: KeySiteDetailContent(
+              site: withoutSummary,
+              onOpenModule: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('单位简介'), findsNothing);
+
+      final withSummary = KeySiteVersion(
+        siteId: withoutSummary.siteId,
+        version: withoutSummary.version,
+        latestVersion: withoutSummary.latestVersion,
+        active: withoutSummary.active,
+        profile: <String, dynamic>{
+          ...withoutSummary.profile,
+          'summary': '示例化工厂主营精细化工溶剂储存与分装，分为南北两个生产罐区。',
+        },
+        content: withoutSummary.content,
+        attachments: withoutSummary.attachments,
+        publishedAt: withoutSummary.publishedAt,
+      );
+      await tester.pumpWidget(
+        _wrapDs(
+          Scaffold(
+            body: KeySiteDetailContent(
+              site: withSummary,
+              onOpenModule: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('单位简介'), findsOneWidget);
+      expect(find.text('示例化工厂主营精细化工溶剂储存与分装，分为南北两个生产罐区。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('供水与固定设施卡片正确渲染 smokeExhaust 与 gasExtinguishing 字段', (tester) async {
+      final base = _sampleSite();
+      final siteWithFireSystems = KeySiteVersion(
+        siteId: base.siteId,
+        version: base.version,
+        latestVersion: base.latestVersion,
+        active: base.active,
+        profile: base.profile,
+        content: <String, List<KeySiteEntry>>{
+          ...base.content,
+          'cards': <KeySiteEntry>[
+            const KeySiteEntry(
+              kind: 'waterAndFireSystem',
+              title: '供水与固定设施',
+              body: '',
+              fields: <String, String>{
+                'fireAlarm': '有',
+                'smokeExhaust': '有（屋顶机械排烟）',
+                'gasExtinguishing': '无',
+              },
+              sources: <KeySiteSource>[],
+            ),
+          ],
+        },
+        attachments: base.attachments,
+        publishedAt: base.publishedAt,
+      );
+
+      final harness = _FakeKeySiteHarness()..fixture = siteWithFireSystems;
+      addTearDown(harness.dispose);
+
+      await tester.pumpWidget(
+        _wrapDs(
+          KeySiteModulePage(
+            gateway: harness.gateway,
+            site: siteWithFireSystems,
+            module: 'cards',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('防排烟系统', findRichText: true), findsOneWidget);
+      expect(find.textContaining('有（屋顶机械排烟）', findRichText: true), findsOneWidget);
+      expect(find.textContaining('气体灭火系统', findRichText: true), findsOneWidget);
+      expect(find.textContaining('无', findRichText: true), findsAtLeastNWidgets(1));
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

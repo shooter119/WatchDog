@@ -301,7 +301,7 @@ export function createAttachmentsPanel({
     let pendingMapFiles = [];
     const mapUploadBtn = el('button', { type: 'button', className: 'btn btn-secondary btn-sm', disabled: true }, '上传平面图 / PDF');
     const mapZone = createDropzone({
-      accept: '.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp',
+      accept: '.pdf,.docx,.jpg,.jpeg,.png,.webp',
       multiple: false,
       title: '上传平面总图 / 楼层图（PDF / Word / 图片）',
       mobileTitle: '点击选择手机平面图 / 文件',
@@ -329,7 +329,7 @@ export function createAttachmentsPanel({
     let pendingDocFiles = [];
     const docUploadBtn = el('button', { type: 'button', className: 'btn btn-secondary btn-sm', disabled: true }, '上传预案文档');
     const docZone = createDropzone({
-      accept: '.pdf,.doc,.docx,.jpg,.jpeg,.png',
+      accept: '.pdf,.docx,.jpg,.jpeg,.png,.webp',
       multiple: false,
       title: '上传应急预案原件（PDF / Word / 扫描图）',
       mobileTitle: '点击选择手机预案文件 / 照片',

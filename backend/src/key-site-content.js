@@ -7,7 +7,10 @@ function fieldsFor(module, kind) {
   if (typeof kind !== 'string' || !Object.hasOwn(SCHEMA.kinds, kind) || SCHEMA.kinds[kind].module !== module) {
     throw forceError('标准记录类型与资料模块不匹配', 'KEY_SITE_INVALID');
   }
-  return SCHEMA.kinds[kind].fields;
+  const spec = SCHEMA.kinds[kind];
+  return Array.isArray(spec.deprecatedFields) && spec.deprecatedFields.length
+    ? [...spec.fields, ...spec.deprecatedFields]
+    : spec.fields;
 }
 const emptyContent = () => Object.fromEntries(MODULES.map(name => [name, []]));
 function text(value, max = 2000, required = false) {
@@ -18,8 +21,14 @@ function text(value, max = 2000, required = false) {
   return value.trim();
 }
 function profile(input) {
-  return { name: text(input.name, 160, true), short_name: text(input.short_name, 80),
-    address: text(input.address, 500, true), district: text(input.district, 120), site_type: text(input.site_type, 80) };
+  return {
+    name: text(input.name, 160, true),
+    short_name: text(input.short_name, 80),
+    address: text(input.address, 500, true),
+    district: text(input.district, 120),
+    site_type: text(input.site_type, 80),
+    summary: text(input.summary, 2000),
+  };
 }
 function content(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !MODULES.includes(key))) {

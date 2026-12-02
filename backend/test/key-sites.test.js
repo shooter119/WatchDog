@@ -542,3 +542,57 @@ test('GET /api/key-sites 与 recent 返回已发布关联的 panoramaCount，忽
   // 清理未完成的 queued 附件状态，避免影响后续测试
   await finishAttachment(attUnready.id);
 });
+
+test('单位简介 summary 读写发布、单位类型模糊筛选与 WebP/DOC 格式契约校验', async () => {
+  const created = await sites.create('platform', {
+    name: '简介与类型筛选合成单位',
+    address: '示例化工园区 88 号',
+    district: '高新区',
+    site_type: '化工/易燃易爆',
+    summary: '主要从事合成溶剂储存与装卸作业，南北两区分布。',
+  });
+  assert.equal(created.summary, '主要从事合成溶剂储存与装卸作业，南北两区分布。');
+
+  const updated = await sites.update('platform', created.id, {
+    name: created.name,
+    address: created.address,
+    district: created.district,
+    site_type: created.site_type,
+    summary: '更新后的单位简介：新增北侧应急事故池。',
+    revision: created.revision,
+  });
+  assert.equal(updated.summary, '更新后的单位简介：新增北侧应急事故池。');
+
+  // 单位类型筛选同时支持标准全称与简称关键词
+  const byShortType = await sites.list('platform', { site_type: '化工', q: '简介与类型筛选合成单位' }, true);
+  assert.equal(byShortType.sites.length, 1);
+  assert.equal(byShortType.sites[0].id, created.id);
+  const byFullType = await sites.list('platform', { site_type: '化工/易燃易爆', q: '简介与类型筛选合成单位' }, true);
+  assert.equal(byFullType.sites.length, 1);
+
+  const content = shape.emptyContent();
+  content.cards.push({
+    kind: 'waterAndFireSystem',
+    title: '供水与固定设施',
+    fields: { fireAlarm: '有', smokeExhaust: '有（屋顶排烟机）', gasExtinguishing: '无' },
+    sources: [],
+  });
+  await save(updated, content);
+  await publish(updated);
+
+  const pub = await sites.published('reader', created.id);
+  assert.equal(pub.profile.summary, '更新后的单位简介：新增北侧应急事故池。');
+
+  // WebP 图片应被 key-site-files.inspect 正常放行（含 2:1 全景图），旧版 .doc 仍被 415 拒绝
+  const sharp = require('sharp');
+  const webpFlat = await sharp({ create: { width: 100, height: 100, channels: 3, background: { r: 10, g: 20, b: 30 } } }).webp().toBuffer();
+  const flatInfo = await files.inspect(webpFlat, 'plan.webp', 'maps', { panorama: false });
+  assert.equal(flatInfo.mime, 'image/webp');
+  assert.equal(flatInfo.ext, '.webp');
+
+  const webpPano = await sharp({ create: { width: 200, height: 100, channels: 3, background: { r: 10, g: 20, b: 30 } } }).webp().toBuffer();
+  const panoInfo = await files.inspect(webpPano, 'pano.webp', 'maps', { panorama: true });
+  assert.equal(panoInfo.mime, 'image/webp');
+
+  await reject(() => files.inspect(Buffer.from('legacy doc content'), 'legacy.doc', 'plans'), 'KEY_SITE_FILE_INVALID');
+});

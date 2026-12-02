@@ -13,7 +13,8 @@ export { computeRiskPopoverPosition, shouldOpenDrawerFromRowClick };
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS = [20, 50, 100];
 
-export function createHazmatsView() {
+export function createHazmatsView({ getMember } = {}) {
+  const canWrite = () => getMember?.()?.admin_role === 'platform_admin';
   let mounted = false;
   let currentQuery = '';
   let currentCategory = '';
@@ -30,6 +31,7 @@ export function createHazmatsView() {
   let waterSelect = null;
   let categorySelect = null;
   let resetFilterBtn = null;
+  let toolbarActionsEl = null;
   let tableContainer = null;
   let paginationContainer = null;
 
@@ -178,11 +180,13 @@ export function createHazmatsView() {
       }
     });
 
+    toolbarActionsEl = el('div', { className: 'toolbar-actions', hidden: !canWrite() }, templateBtn, importBtn, addBtn);
+
     const toolbar = el(
       'div',
       { className: 'toolbar-card' },
       el('div', { className: 'filter-group' }, searchInput, waterSelect, categorySelect, resetFilterBtn),
-      el('div', { className: 'toolbar-actions' }, templateBtn, importBtn, addBtn),
+      toolbarActionsEl,
     );
 
     tableContainer = el('div', { className: 'data-table-container' });
@@ -246,10 +250,13 @@ export function createHazmatsView() {
       ),
     );
 
-    const openDrawerFor = (item) => openHazmatDrawer(item, {
-      onEdit: (target) => openHazmatFormModal(target, { onSaved: () => loadList() }),
-      onDelete: handleDelete,
-    });
+    const writable = canWrite();
+    const openDrawerFor = (item) => openHazmatDrawer(item, writable
+      ? {
+        onEdit: (target) => openHazmatFormModal(target, { onSaved: () => loadList() }),
+        onDelete: handleDelete,
+      }
+      : {});
 
     const tbody = el(
       'tbody',
@@ -275,13 +282,17 @@ export function createHazmatsView() {
           onClick: () => openDrawerFor(item),
         }, '处置卡');
 
-        const editBtn = el('button', {
-          type: 'button',
-          className: 'btn btn-subtle btn-xs',
-          onClick: () => openHazmatFormModal(item, { onSaved: () => loadList() }),
-        }, '编辑');
+        const editBtn = writable
+          ? el('button', {
+            type: 'button',
+            className: 'btn btn-subtle btn-xs',
+            onClick: () => openHazmatFormModal(item, { onSaved: () => loadList() }),
+          }, '编辑')
+          : null;
 
-        const delBtn = createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item));
+        const delBtn = writable
+          ? createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item))
+          : null;
 
         const riskSummaryText = String(item.danger_summary || '').trim();
         const riskNode = riskSummaryText
@@ -363,12 +374,16 @@ export function createHazmatsView() {
           className: 'btn btn-secondary btn-xs',
           onClick: () => openDrawerFor(item),
         }, '处置卡');
-        const cardEditBtn = el('button', {
-          type: 'button',
-          className: 'btn btn-subtle btn-xs',
-          onClick: () => openHazmatFormModal(item, { onSaved: () => loadList() }),
-        }, '编辑');
-        const cardDelBtn = createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item));
+        const cardEditBtn = writable
+          ? el('button', {
+            type: 'button',
+            className: 'btn btn-subtle btn-xs',
+            onClick: () => openHazmatFormModal(item, { onSaved: () => loadList() }),
+          }, '编辑')
+          : null;
+        const cardDelBtn = writable
+          ? createAsyncButton('删除', 'btn btn-danger-outline btn-xs', () => handleDelete(item))
+          : null;
 
         return el(
           'article',
@@ -506,6 +521,7 @@ export function createHazmatsView() {
 
   async function activate() {
     mount();
+    if (toolbarActionsEl) toolbarActionsEl.hidden = !canWrite();
     if (searchInput) searchInput.value = currentQuery;
     if (waterSelect) waterSelect.value = currentWater;
     if (categorySelect) categorySelect.value = currentCategory;

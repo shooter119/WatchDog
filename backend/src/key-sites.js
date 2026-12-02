@@ -38,8 +38,8 @@ function createKeySites(store, auth, now = Date.now) {
       if (!(await query('SELECT id FROM units WHERE id=$1', [owner])).length) fail('维护消防单位不存在', 'KEY_SITE_OWNER_INVALID', 400);
 
       const id = randomUUID(), time = now();
-      const row = (await query(`INSERT INTO key_sites(id,owner_unit_id,name,short_name,address,district,site_type,created_at,updated_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`, [id, owner, fields.name, fields.short_name, fields.address, fields.district, fields.site_type, time]))[0];
+      const row = (await query(`INSERT INTO key_sites(id,owner_unit_id,name,short_name,address,district,site_type,summary,created_at,updated_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`, [id, owner, fields.name, fields.short_name, fields.address, fields.district, fields.site_type, fields.summary, time]))[0];
       await query('INSERT INTO key_site_drafts(site_id,content,updated_by,updated_at) VALUES($1,$2,$3,$4)', [id, JSON.stringify(shape.emptyContent()), memberId, time]);
       await auth.audit(memberId, 'key_site_created', id);
       return row;
@@ -61,8 +61,8 @@ function createKeySites(store, auth, now = Date.now) {
       }
       if (input.active !== undefined && typeof input.active !== 'boolean') fail('停用状态无效', 'KEY_SITE_INVALID', 400);
       const updated = (await query(`UPDATE key_sites SET name=$2,short_name=$3,address=$4,district=$5,site_type=$6,
-        owner_unit_id=$7,active=$8,revision=revision+1,updated_at=$9 WHERE id=$1 RETURNING *`,
-      [id, fields.name, fields.short_name, fields.address, fields.district, fields.site_type, owner, input.active ?? row.active, now()]))[0];
+        summary=$7,owner_unit_id=$8,active=$9,revision=revision+1,updated_at=$10 WHERE id=$1 RETURNING *`,
+      [id, fields.name, fields.short_name, fields.address, fields.district, fields.site_type, fields.summary, owner, input.active ?? row.active, now()]))[0];
       if (owner !== row.owner_unit_id) await auth.audit(memberId, 'key_site_owner_changed', id);
       if (updated.active !== row.active) await auth.audit(memberId, updated.active ? 'key_site_enabled' : 'key_site_disabled', id);
       await auth.audit(memberId, 'key_site_updated', id);
@@ -85,7 +85,12 @@ function createKeySites(store, auth, now = Date.now) {
       const parameter = add(`%${needle.replace(/[\\%_]/g, '\\$&')}%`);
       terms.push(`(${['name','short_name','address'].map(key => `${field(key)} ILIKE ${parameter}`).join(' OR ')})`);
     }
-    for (const key of ['district', 'site_type']) if (filters[key]) terms.push(`${field(key)}=${add(shape.text(filters[key], 120))}`);
+    if (filters.district) terms.push(`${field('district')}=${add(shape.text(filters.district, 120))}`);
+    if (filters.site_type) {
+      const typeVal = shape.text(filters.site_type, 120);
+      const typeParam = add(`%${typeVal.replace(/[\\%_]/g, '\\$&')}%`);
+      terms.push(`${field('site_type')} ILIKE ${typeParam}`);
+    }
     const where = terms.length ? ` WHERE ${terms.join(' AND ')}` : '';
     const panoramaCountSql = `COALESCE((
       SELECT count(*)::int

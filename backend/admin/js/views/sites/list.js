@@ -1,7 +1,9 @@
 import { el, formatDate } from '../../core/dom.js';
+import { getSiteTemplates } from './model.js';
 
 export function renderSitesListView({
   root,
+  schema,
   query,
   sites,
   hasMore,
@@ -31,21 +33,33 @@ export function renderSitesListView({
     placeholder: '行政区划 / 辖区',
     value: query.district || '',
   });
-  const typeInput = el('input', {
-    type: 'text',
-    className: 'field-control',
-    placeholder: '单位类型（如 化工、商业综合体）',
-    value: query.site_type || '',
-  });
+  const templates = getSiteTemplates(schema);
+  const templateLabels = Object.values(templates).map((t) => t.label).filter(Boolean);
+  const currentType = String(query.site_type || '').trim();
+  const typeSelect = el(
+    'select',
+    {
+      className: 'select-control',
+      'aria-label': '按单位类型筛选',
+    },
+    el('option', { value: '' }, '全部类型'),
+    ...templateLabels.map((label) => el('option', { value: label }, label)),
+    ...(currentType && !templateLabels.includes(currentType)
+      ? [el('option', { value: currentType }, currentType)]
+      : []),
+  );
+  typeSelect.value = currentType;
 
   const submitSearch = (e) => {
     e?.preventDefault();
     onSearch({
       q: qInput.value.trim(),
       district: districtInput.value.trim(),
-      site_type: typeInput.value.trim(),
+      site_type: typeSelect.value.trim(),
     });
   };
+
+  typeSelect.addEventListener('change', () => submitSearch());
 
   const searchForm = el(
     'form',
@@ -55,7 +69,7 @@ export function renderSitesListView({
       { className: 'filter-group' },
       qInput,
       districtInput,
-      typeInput,
+      typeSelect,
       el('button', { type: 'submit', className: 'btn btn-secondary btn-sm' }, '查询'),
       (query.q || query.district || query.site_type)
         ? el('button', { type: 'button', className: 'btn btn-subtle btn-sm', onClick: onResetFilters }, '清空')
@@ -141,7 +155,7 @@ export function renderSitesListView({
           { className: 'site-row-actions' },
           panoFocusMode
             ? el('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: () => onOpenPano(site.id) }, '管理 360° 全景')
-            : el('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: () => onOpenDetail(site.id) }, '维护九大分项'),
+            : el('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: () => onOpenDetail(site.id) }, '编辑实战档案'),
           !panoFocusMode
             ? el('button', { type: 'button', className: 'btn btn-secondary btn-sm', onClick: () => onOpenPano(site.id) }, '360° 全景')
             : null,

@@ -60,7 +60,8 @@ before(async () => {
   const adminApp = express();
   adminApp.use(express.json());
   adminApp.use((req, res, next) => {
-    req.admin = { id: 'admin_1', unit_id: 'unit_1', real_name: '测试管理员' };
+    const role = req.headers['x-test-admin-role'] || 'platform_admin';
+    req.admin = { id: 'admin_1', unit_id: 'unit_1', real_name: '测试管理员', admin_role: role };
     next();
   });
   adminApp.use('/api/admin/hazmats', createHazmatAdminRouter(hazmats, {
@@ -580,4 +581,80 @@ test('增量同步与 AI 战术卡接口：/sync、服务端精确优先、AI �
     body: JSON.stringify({ query: '未知溶剂XYZ' })
   });
   assert.equal(noLlmRes.status, 503);
+});
+
+test('危化品权限隔离与后端加固：unit_admin 写操作返回 403、强制 UUID 主键、长度校验与 Cache-Control', async () => {
+  // 1. unit_admin 可读列表与详情
+  const listRes = await fetch(`${adminBase}/api/admin/hazmats?limit=5`, {
+    headers: { 'x-test-admin-role': 'unit_admin' },
+  });
+  assert.equal(listRes.status, 200);
+  const { items } = await listRes.json();
+  const sampleId = items[0].id;
+
+  const detailRes = await fetch(`${adminBase}/api/admin/hazmats/${sampleId}`, {
+    headers: { 'x-test-admin-role': 'unit_admin' },
+  });
+  assert.equal(detailRes.status, 200);
+
+  // 2. unit_admin 所有写接口（新增/编辑/删除/导入）均返回 403 ADMIN_FORBIDDEN
+  const unitPost = await fetch(`${adminBase}/api/admin/hazmats`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-admin-role': 'unit_admin' },
+    body: JSON.stringify({ name_cn: '越权测试危化品' }),
+  });
+  assert.equal(unitPost.status, 403);
+  assert.equal((await unitPost.json()).code, 'ADMIN_FORBIDDEN');
+
+  const unitPut = await fetch(`${adminBase}/api/admin/hazmats/${sampleId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-test-admin-role': 'unit_admin' },
+    body: JSON.stringify({ name_cn: '越权修改' }),
+  });
+  assert.equal(unitPut.status, 403);
+  assert.equal((await unitPut.json()).code, 'ADMIN_FORBIDDEN');
+
+  const unitDel = await fetch(`${adminBase}/api/admin/hazmats/${sampleId}`, {
+    method: 'DELETE',
+    headers: { 'x-test-admin-role': 'unit_admin' },
+  });
+  assert.equal(unitDel.status, 403);
+  assert.equal((await unitDel.json()).code, 'ADMIN_FORBIDDEN');
+
+  const unitImport = await fetch(`${adminBase}/api/admin/hazmats/import`, {
+    method: 'POST',
+    headers: { 'x-test-admin-role': 'unit_admin' },
+  });
+  assert.equal(unitImport.status, 403);
+  assert.equal((await unitImport.json()).code, 'ADMIN_FORBIDDEN');
+
+  // 3. platform_admin 新增正常返回 201，且忽略客户端传入 id 强制生成 UUID
+  const platPost = await fetch(`${adminBase}/api/admin/hazmats`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-admin-role': 'platform_admin' },
+    body: JSON.stringify({ id: 'forged-client-id', name_cn: '平台合规新增测试品' }),
+  });
+  assert.equal(platPost.status, 201);
+  const { item: created } = await platPost.json();
+  assert.notEqual(created.id, 'forged-client-id');
+
+  // 4. 超长字段返回 400 HAZMAT_FIELD_TOO_LONG
+  const tooLongRes = await fetch(`${adminBase}/api/admin/hazmats`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-admin-role': 'platform_admin' },
+    body: JSON.stringify({ name_cn: '超'.repeat(121) }),
+  });
+  assert.equal(tooLongRes.status, 400);
+  assert.equal((await tooLongRes.json()).code, 'HAZMAT_FIELD_TOO_LONG');
+
+  // 5. App 端 /api/hazmats 响应带 Cache-Control: private, no-store
+  const appRes = await fetch(`${base}/api/hazmats?limit=1`);
+  assert.equal(appRes.status, 200);
+  assert.equal(appRes.headers.get('cache-control'), 'private, no-store');
+
+  // 清理测试记录
+  await fetch(`${adminBase}/api/admin/hazmats/${created.id}`, {
+    method: 'DELETE',
+    headers: { 'x-test-admin-role': 'platform_admin' },
+  });
 });
