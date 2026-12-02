@@ -131,6 +131,106 @@ void main() {
       expect(html, isNot(contains('regeo')));
       expect(html, isNot(contains('androidamap://')));
       expect(html, isNot(contains('iosamap://')));
+      expect(html, contains('wd-my-heading-rotor'));
+      expect(html, contains('wd-heading-beam'));
+      expect(html, contains('setMyHeading'));
+      expect(html, contains('rotatechange'));
+      expect(html, contains('myHeading: null'));
+    });
+
+    test('方位角归一化、JS 桥接指令与初始朝向注入正确处理边界与空值', () {
+      expect(normalizeWaterHeadingDegrees(null), isNull);
+      expect(normalizeWaterHeadingDegrees(double.nan), isNull);
+      expect(normalizeWaterHeadingDegrees(double.infinity), isNull);
+      expect(normalizeWaterHeadingDegrees(-45), closeTo(315.0, 1e-6));
+      expect(normalizeWaterHeadingDegrees(360), closeTo(0.0, 1e-6));
+      expect(normalizeWaterHeadingDegrees(725.5), closeTo(5.5, 1e-6));
+
+      expect(
+        WaterMapJsCommands.setMyHeading(null),
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(null);',
+      );
+      expect(
+        WaterMapJsCommands.setMyHeading(double.nan),
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(null);',
+      );
+      expect(
+        WaterMapJsCommands.setMyHeading(375.24),
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(15.2);',
+      );
+
+      final htmlWithHeading = buildWaterSourcesMapHtml(
+        jsKey: 'test-amap-key',
+        initialHeading: -15.5,
+      );
+      expect(htmlWithHeading, contains('myHeading: 344.5'));
+    });
+  });
+
+  group('实时手机朝向桥接与生命周期控制', () {
+    test('headingChanged 推送至 JS、mapReady 补同步、非法值优雅降级、pause/resume/dispose 启停传感器', () {
+      final controller = WaterSourcesMapSurfaceController();
+      final store = WaterSourcesStore(
+        gateway: const WaterSourcesGateway(),
+        hasCustomMapBuilder: true,
+        surfaceController: controller,
+      );
+
+      expect(controller.headingEnabled, isFalse);
+      store.markSurfaceReady();
+      expect(controller.headingEnabled, isTrue);
+
+      store.handleBridgeEvent(
+        'headingChanged',
+        {'heading': 358.4},
+        onMarkerClick: (_) {},
+      );
+      expect(store.myHeading, closeTo(358.4, 1e-6));
+      expect(
+        controller.evaluatedScripts.last,
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(358.4);',
+      );
+
+      // 跨 0° 更新与 mapReady 重新同步
+      store.handleBridgeEvent(
+        'headingChanged',
+        {'heading': 362.6},
+        onMarkerClick: (_) {},
+      );
+      expect(store.myHeading, closeTo(2.6, 1e-6));
+      expect(
+        controller.evaluatedScripts.last,
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(2.6);',
+      );
+
+      controller.evaluatedScripts.clear();
+      store.handleBridgeEvent('mapReady', const {}, onMarkerClick: (_) {});
+      expect(
+        controller.evaluatedScripts,
+        contains(
+          'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(2.6);',
+        ),
+      );
+
+      // 无传感器/非法空值降级为纯蓝点（下发 null）
+      store.handleBridgeEvent(
+        'headingChanged',
+        {'heading': null},
+        onMarkerClick: (_) {},
+      );
+      expect(store.myHeading, isNull);
+      expect(
+        controller.evaluatedScripts.last,
+        'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading(null);',
+      );
+
+      // 退后台暂停、回前台恢复、销毁时关闭
+      store.pauseHeading();
+      expect(controller.headingEnabled, isFalse);
+      store.resumeHeading();
+      expect(controller.headingEnabled, isTrue);
+      store.dispose();
+      expect(controller.headingEnabled, isFalse);
     });
   });
 

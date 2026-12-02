@@ -129,6 +129,13 @@ List<WaterSource> filterAndSortWaterSources({
   return filtered;
 }
 
+/// 归一化方位角至 `[0.0, 360.0)`；非法值（null/NaN/Infinity）返回 `null`。
+double? normalizeWaterHeadingDegrees(double? raw) {
+  if (raw == null || !raw.isFinite) return null;
+  final mod = ((raw % 360.0) + 360.0) % 360.0;
+  return (mod == 0.0 || mod >= 360.0) ? 0.0 : mod;
+}
+
 /// 周边水源高德地图 WebView JS 桥接调用脚本。
 abstract final class WaterMapJsCommands {
   static String setItems(List<WaterSource> items, String? selectedId) {
@@ -149,6 +156,12 @@ abstract final class WaterMapJsCommands {
       'accuracy': my.accuracy,
     });
     return 'window.watchdogWaterMap && window.watchdogWaterMap.setMyLocation($payload, ${autoCenter ? 'true' : 'false'});';
+  }
+
+  static String setMyHeading(double? heading) {
+    final normalized = normalizeWaterHeadingDegrees(heading);
+    final arg = normalized == null ? 'null' : normalized.toStringAsFixed(1);
+    return 'window.watchdogWaterMap && window.watchdogWaterMap.setMyHeading($arg);';
   }
 
   static String focusItem(WaterSource item) =>

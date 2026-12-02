@@ -43,6 +43,7 @@ class WaterSourcesStore extends ChangeNotifier {
 
   WaterLocStatus _locStatus = WaterLocStatus.loading;
   ({double lat, double lng, double accuracy})? _myGcj;
+  double? _myHeading;
 
   WaterSourceCategory? _categoryFilter;
   bool _onlyAvailable = false;
@@ -68,6 +69,7 @@ class WaterSourcesStore extends ChangeNotifier {
   String? get scriptError => _scriptError;
   WaterLocStatus get locStatus => _locStatus;
   ({double lat, double lng, double accuracy})? get myGcj => _myGcj;
+  double? get myHeading => _myHeading;
   WaterSourceCategory? get categoryFilter => _categoryFilter;
   bool get onlyAvailable => _onlyAvailable;
   String get searchQuery => _searchQuery;
@@ -146,16 +148,10 @@ class WaterSourcesStore extends ChangeNotifier {
     await Future.wait([_loadWaterSources(gen), _initLocation(gen)]);
   }
 
-  Future<void> retryMapBootstrap() =>
-      _loadBootstrap(_generation, forceReloadHtml: true);
-
+  Future<void> retryMapBootstrap() => _loadBootstrap(_generation, forceReloadHtml: true);
   Future<void> retryLocation() => _initLocation(_generation);
-
-  Future<void> openAppSettings() =>
-      (gateway.openAppSettings ?? ScreenOn.openAppSettings)();
-
-  Future<void> openLocationSettings() =>
-      (gateway.openLocationSettings ?? CameraBridge.openLocationSettings)();
+  Future<void> openAppSettings() => (gateway.openAppSettings ?? ScreenOn.openAppSettings)();
+  Future<void> openLocationSettings() => (gateway.openLocationSettings ?? CameraBridge.openLocationSettings)();
 
   Future<void> _loadWaterSources(int gen) async {
     final fetchFn = gateway.fetchWaterSources;
@@ -259,7 +255,15 @@ class WaterSourcesStore extends ChangeNotifier {
 
   void markSurfaceReady() {
     _surfaceReady = true;
+    unawaited(surfaceController.setHeadingEnabled(true));
     tryLoadHtmlIntoSurface();
+  }
+
+  void pauseHeading() => unawaited(surfaceController.setHeadingEnabled(false));
+  void resumeHeading() {
+    if (_surfaceReady && !_disposed) {
+      unawaited(surfaceController.setHeadingEnabled(true));
+    }
   }
 
   void tryLoadHtmlIntoSurface() {
@@ -273,6 +277,7 @@ class WaterSourcesStore extends ChangeNotifier {
       jsKey: boot.jsKey,
       serviceHost: boot.resolveServiceHost(apiBase),
       initialMyGcj: _myGcj,
+      initialHeading: _myHeading,
       initialCenter: _pickCenter ?? _lastMapCenter,
       initialZoom: _lastMapZoom,
       initialItems: filteredItems,
@@ -293,7 +298,10 @@ class WaterSourcesStore extends ChangeNotifier {
         _ticketRenewAttempts = 0;
         syncMapItems();
         _syncMyLocationToMap(autoCenter: _lastMapCenter == null);
+        _syncMyHeadingToMap();
         if (_pickingMode) _eval(WaterMapJsCommands.setPickingMode(true));
+      case 'headingChanged':
+        updateHeading((data['heading'] as num?)?.toDouble());
       case 'markerClick':
         final id = data['id']?.toString() ?? '';
         if (id.isNotEmpty) onMarkerClick(id);
@@ -334,6 +342,18 @@ class WaterSourcesStore extends ChangeNotifier {
     if (my != null) _eval(WaterMapJsCommands.setMyLocation(my, autoCenter: autoCenter));
   }
 
+  void _syncMyHeadingToMap() {
+    if (!_htmlLoaded && !hasCustomMapBuilder) return;
+    _eval(WaterMapJsCommands.setMyHeading(_myHeading));
+  }
+
+  void updateHeading(double? rawHeading) {
+    final normalized = normalizeWaterHeadingDegrees(rawHeading);
+    if (_myHeading == normalized) return;
+    _myHeading = normalized;
+    _syncMyHeadingToMap();
+  }
+
   void centerOnMyLocation() {
     final my = _myGcj;
     if (my == null) {
@@ -343,23 +363,9 @@ class WaterSourcesStore extends ChangeNotifier {
     }
   }
 
-  void setCategoryFilter(WaterSourceCategory? category) {
-    _categoryFilter = category;
-    _notify();
-    syncMapItems();
-  }
-
-  void setOnlyAvailable(bool value) {
-    _onlyAvailable = value;
-    _notify();
-    syncMapItems();
-  }
-
-  void setSearchQuery(String query) {
-    _searchQuery = query;
-    _notify();
-    syncMapItems();
-  }
+  void setCategoryFilter(WaterSourceCategory? category) { _categoryFilter = category; _notify(); syncMapItems(); }
+  void setOnlyAvailable(bool value) { _onlyAvailable = value; _notify(); syncMapItems(); }
+  void setSearchQuery(String query) { _searchQuery = query; _notify(); syncMapItems(); }
 
   void selectItem(String? id, {bool focusMap = false}) {
     _selectedId = id;
@@ -379,11 +385,8 @@ class WaterSourcesStore extends ChangeNotifier {
     _enterPicking(target: null, start: start, zoom: 17);
   }
 
-  void startRepositionPicking(WaterSource target) => _enterPicking(
-    target: target,
-    start: (lat: target.lat, lng: target.lng),
-    zoom: 18,
-  );
+  void startRepositionPicking(WaterSource target) =>
+      _enterPicking(target: target, start: (lat: target.lat, lng: target.lng), zoom: 18);
 
   void _enterPicking({
     required WaterSource? target,
@@ -398,10 +401,7 @@ class WaterSourcesStore extends ChangeNotifier {
     _eval(WaterMapJsCommands.setPickingMode(true));
   }
 
-  void updatePickCenter(double lat, double lng) {
-    _pickCenter = (lat: lat, lng: lng);
-    _notify();
-  }
+  void updatePickCenter(double lat, double lng) { _pickCenter = (lat: lat, lng: lng); _notify(); }
 
   void cancelPicking() {
     _pickingMode = false;
@@ -487,6 +487,7 @@ class WaterSourcesStore extends ChangeNotifier {
     _disposed = true;
     _generation++;
     _ticketRenewTimer?.cancel();
+    unawaited(surfaceController.setHeadingEnabled(false));
     surfaceController.detach();
     super.dispose();
   }

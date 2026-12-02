@@ -33,7 +33,8 @@ class WaterSourcesPage extends StatefulWidget {
   State<WaterSourcesPage> createState() => _WaterSourcesPageState();
 }
 
-class _WaterSourcesPageState extends State<WaterSourcesPage> {
+class _WaterSourcesPageState extends State<WaterSourcesPage>
+    with WidgetsBindingObserver {
   late final WaterSourcesStore _store;
   late final bool _ownsStore;
   final TextEditingController _searchController = TextEditingController();
@@ -41,6 +42,7 @@ class _WaterSourcesPageState extends State<WaterSourcesPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsStore = widget.store == null;
     _store =
         widget.store ??
@@ -53,7 +55,20 @@ class _WaterSourcesPageState extends State<WaterSourcesPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _store.pauseHeading();
+    } else if (state == AppLifecycleState.resumed) {
+      _store.resumeHeading();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _store.removeListener(_onStoreChanged);
     _searchController.dispose();
     if (_ownsStore) _store.dispose();
@@ -275,6 +290,7 @@ class _WaterSourcesPageState extends State<WaterSourcesPage> {
       items: filtered,
       selected: _store.selectedItem,
       myGcj: _store.myGcj,
+      myHeading: _store.myHeading,
       pickingMode: _store.pickingMode,
       pickCenter: _store.pickCenter,
       onBridgeEvent: (t, d) => _store.handleBridgeEvent(

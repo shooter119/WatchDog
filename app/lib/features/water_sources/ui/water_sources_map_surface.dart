@@ -11,21 +11,26 @@ import '../data/models/water_source.dart';
 class WaterSourcesMapSurfaceController {
   String? lastLoadedHtml;
   String? lastBaseUrl;
+  bool headingEnabled = false;
   final List<String> evaluatedScripts = [];
   Future<void> Function(String baseUrl, String html)? _onLoadHtml;
   Future<void> Function(String script)? _onEvalJs;
+  Future<void> Function(bool enabled)? _onSetHeadingEnabled;
 
   void attach({
     required Future<void> Function(String baseUrl, String html) onLoadHtml,
     required Future<void> Function(String script) onEvalJs,
+    Future<void> Function(bool enabled)? onSetHeadingEnabled,
   }) {
     _onLoadHtml = onLoadHtml;
     _onEvalJs = onEvalJs;
+    _onSetHeadingEnabled = onSetHeadingEnabled;
   }
 
   void detach() {
     _onLoadHtml = null;
     _onEvalJs = null;
+    _onSetHeadingEnabled = null;
   }
 
   Future<void> loadHtml(String baseUrl, String html) async {
@@ -44,6 +49,14 @@ class WaterSourcesMapSurfaceController {
       await fn(script);
     }
   }
+
+  Future<void> setHeadingEnabled(bool enabled) async {
+    headingEnabled = enabled;
+    final fn = _onSetHeadingEnabled;
+    if (fn != null) {
+      await fn(enabled);
+    }
+  }
 }
 
 /// 传给可选 `mapBuilder` 的只读地图状态快照与回调。
@@ -52,6 +65,7 @@ class WaterSourcesMapState {
   final List<WaterSource> items;
   final WaterSource? selected;
   final ({double lat, double lng, double accuracy})? myGcj;
+  final double? myHeading;
   final bool pickingMode;
   final ({double lat, double lng})? pickCenter;
   final void Function(String eventType, Map<String, dynamic> data)
@@ -64,6 +78,7 @@ class WaterSourcesMapState {
     required this.items,
     required this.selected,
     required this.myGcj,
+    this.myHeading,
     required this.pickingMode,
     required this.pickCenter,
     required this.onBridgeEvent,
@@ -105,6 +120,20 @@ class _WaterSourcesMapSurfaceState extends State<WaterSourcesMapSurface> {
     super.dispose();
   }
 
+  Future<void> _safeInvoke(
+    MethodChannel channel,
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    try {
+      await channel.invokeMethod<void>(method, args);
+    } on PlatformException {
+      // PlatformView 销毁瞬间可能返回 disposed，静默忽略避免未捕获异常
+    } on MissingPluginException {
+      // 测试或平台通道已注销时静默降级
+    }
+  }
+
   void _onPlatformViewCreated(int viewId) {
     final channel = MethodChannel('watchdog/amap_view_$viewId');
     _channel = channel;
@@ -126,12 +155,13 @@ class _WaterSourcesMapSurfaceState extends State<WaterSourcesMapSurface> {
     });
 
     widget.surfaceController.attach(
-      onLoadHtml: (baseUrl, html) => channel.invokeMethod<void>('loadHtml', {
+      onLoadHtml: (baseUrl, html) => _safeInvoke(channel, 'loadHtml', {
         'baseUrl': baseUrl,
         'html': html,
       }),
-      onEvalJs: (script) =>
-          channel.invokeMethod<void>('evalJs', {'script': script}),
+      onEvalJs: (script) => _safeInvoke(channel, 'evalJs', {'script': script}),
+      onSetHeadingEnabled: (enabled) =>
+          _safeInvoke(channel, 'setHeadingEnabled', {'enabled': enabled}),
     );
     widget.onReady();
   }
@@ -149,7 +179,10 @@ class _WaterSourcesMapSurfaceState extends State<WaterSourcesMapSurface> {
     }
     return AndroidView(
       viewType: 'watchdog/amap_view',
-      creationParams: {'backgroundColor': widget.backgroundColor},
+      creationParams: {
+        'backgroundColor': widget.backgroundColor,
+        'enableHeading': true,
+      },
       creationParamsCodec: const StandardMessageCodec(),
       onPlatformViewCreated: _onPlatformViewCreated,
     );
