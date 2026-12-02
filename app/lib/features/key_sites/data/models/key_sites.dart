@@ -58,16 +58,40 @@ class KeySiteSource {
   );
 }
 
+class KeySiteLinkedHazmat {
+  final String id;
+  final String name;
+  final String unNumber;
+  final String hazardClass;
+
+  const KeySiteLinkedHazmat({
+    required this.id,
+    required this.name,
+    this.unNumber = '',
+    this.hazardClass = '',
+  });
+
+  factory KeySiteLinkedHazmat.fromJson(Map<String, dynamic> json) =>
+      KeySiteLinkedHazmat(
+        id: json['id']?.toString().trim() ?? '',
+        name: json['name']?.toString().trim() ?? '',
+        unNumber: json['unNumber']?.toString().trim() ?? '',
+        hazardClass: json['hazardClass']?.toString().trim() ?? '',
+      );
+}
+
 class KeySiteEntry {
   final String title, body, kind;
   final Map<String, String> fields;
   final List<KeySiteSource> sources;
+  final List<KeySiteLinkedHazmat> linkedHazmats;
   const KeySiteEntry({
     required this.title,
     this.kind = '',
     this.body = '',
     this.fields = const {},
     this.sources = const [],
+    this.linkedHazmats = const [],
   });
   factory KeySiteEntry.fromJson(Map<String, dynamic> json) => KeySiteEntry(
     kind: json['kind']?.toString() ?? '',
@@ -78,6 +102,15 @@ class KeySiteEntry {
     ),
     sources: (json['sources'] as List? ?? [])
         .map((s) => KeySiteSource.fromJson(Map<String, dynamic>.from(s as Map)))
+        .toList(),
+    linkedHazmats: (json['linkedHazmats'] as List? ?? [])
+        .whereType<Map>()
+        .map(
+          (item) => KeySiteLinkedHazmat.fromJson(
+            Map<String, dynamic>.from(item),
+          ),
+        )
+        .where((item) => item.id.isNotEmpty && item.name.isNotEmpty)
         .toList(),
   );
 }

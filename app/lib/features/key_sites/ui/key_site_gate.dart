@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 
 import '../../../core/network/network.dart';
 import '../../../design_system/design_system.dart';
+import '../../../services/hazmat_local_store.dart';
 import '../../../services/key_site_recents.dart';
 import '../data/key_sites_repository.dart';
 import '../data/models/key_sites.dart';
+import 'key_site_hazmat_widgets.dart';
 
 /// 重点单位资料五大模块标签映射。
 const Map<String, String> keySiteModules = <String, String>{
@@ -45,6 +47,8 @@ class KeySiteGateway {
     required this.fetchKeySiteImage,
     this.readClientIdentity,
     this.readSessionToken,
+    this.hazmatLocalStore,
+    this.onOpenHazmat,
   });
 
   /// 基于 [KeySitesRepository] 构建网关的便捷工厂。
@@ -55,6 +59,8 @@ class KeySiteGateway {
     required String Function() readServerBaseUrl,
     required KeySitesRepository? Function() readRepository,
     KeySiteRecents? recents,
+    HazmatLocalStore? hazmatLocalStore,
+    KeySiteHazmatOpener? onOpenHazmat,
   }) {
     KeySitesRepository requireRepo() {
       final repo = readRepository();
@@ -75,6 +81,8 @@ class KeySiteGateway {
       readServerBaseUrl: readServerBaseUrl,
       readClientIdentity: readRepository,
       recents: recents ?? KeySiteRecents.instance,
+      hazmatLocalStore: hazmatLocalStore,
+      onOpenHazmat: onOpenHazmat,
       keySiteAccess: () => requireRepo().keySiteAccess(),
       keySiteFilters: () => requireRepo().keySiteFilters(),
       fetchKeySites:
@@ -116,6 +124,11 @@ class KeySiteGateway {
   final Object? Function()? readClientIdentity;
   final String Function()? readSessionToken;
   final KeySiteRecents recents;
+  final HazmatLocalStore? hazmatLocalStore;
+  final KeySiteHazmatOpener? onOpenHazmat;
+
+  HazmatLocalStore get effectiveHazmatLocalStore =>
+      hazmatLocalStore ?? HazmatLocalStore.instance;
 
   final Future<Map<String, dynamic>> Function() keySiteAccess;
   final Future<Map<String, dynamic>> Function() keySiteFilters;

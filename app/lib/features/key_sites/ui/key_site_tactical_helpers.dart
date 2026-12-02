@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../../../core/ui/phone_text.dart';
 import '../../../design_system/design_system.dart';
+import '../data/models/key_site_panorama.dart';
 import '../data/models/key_site_schema.dart';
 import '../data/models/key_sites.dart';
 
-/// 判断重点单位条目是否包含有效信息（过滤 0 字段、0 正文、0 附件来源的空壳条目）。
+/// 判断重点单位条目是否包含有效信息（过滤 0 字段、0 正文、0 附件来源、0 关联危化品的空壳条目）。
 bool isKeySiteEntryMeaningful(KeySiteEntry entry) {
   if (entry.body.trim().isNotEmpty) return true;
   if (entry.fields.values.any((v) => v.trim().isNotEmpty)) return true;
   if (entry.sources.isNotEmpty) return true;
+  if (entry.linkedHazmats.isNotEmpty) return true;
   return false;
 }
 
@@ -367,6 +369,98 @@ class KeySiteQuickBriefCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// 详情首页：360° 全景漫游入口卡。
+class KeySitePanoramaEntryCard extends StatelessWidget {
+  const KeySitePanoramaEntryCard({
+    super.key,
+    required this.scenes,
+    required this.onTap,
+  });
+
+  final List<KeySitePanoramaScene> scenes;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final colors = ds.colors;
+    final typo = ds.typography;
+    final firstLabel = scenes.first.label;
+    final subtitle = scenes.length == 1
+        ? '$firstLabel · 支持 360° 拖拽缩放与全屏查看'
+        : '$firstLabel 等 ${scenes.length} 个机位 · 支持多机位切换与全屏查看';
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: DsSizes.primaryAction),
+      child: SurfaceCard(
+        key: const ValueKey<String>('key-site-panorama-entry-card'),
+        level: DsSurfaceLevel.outlined,
+        padding: DsSpacing.cardAll,
+        onTap: onTap,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: colors.brand.withValues(alpha: 0.12),
+                borderRadius: DsRadius.borderMd,
+              ),
+              child: Icon(
+                DsIcons.compass,
+                size: DsSizes.iconMd,
+                color: colors.brandText,
+              ),
+            ),
+            const SizedBox(width: DsSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Wrap(
+                    spacing: DsSpacing.xs,
+                    runSpacing: DsSpacing.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(
+                        '360° 全景漫游',
+                        style: typo.title.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      StatusPill(
+                        status: DsStatus.neutral,
+                        icon: DsIcons.compass,
+                        label: '${scenes.length} 个机位',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: DsSpacing.xs),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.caption.copyWith(color: colors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: DsSpacing.sm),
+            Icon(
+              DsIcons.chevronRight,
+              size: DsSizes.iconMd,
+              color: colors.textTertiary,
+            ),
+          ],
+        ),
       ),
     );
   }

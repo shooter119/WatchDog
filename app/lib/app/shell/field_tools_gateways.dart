@@ -1,8 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/api_client.dart';
 import '../../features/hazmat/state/hazmat_store.dart';
+import '../../features/hazmat/ui/hazmat_detail_page.dart';
 import '../../features/key_sites/ui/key_site_gate.dart';
 import '../../features/map/ui/orthomap_page.dart';
 import '../../features/map/ui/route_traffic_page.dart';
@@ -136,6 +138,17 @@ class FieldToolsGateways {
         resource: resource,
         incident: incident,
       ),
+      onOpenHazmat: (context, item, {String sourceSiteName = ''}) {
+        Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => HazmatDetailPage(
+              item: item,
+              sourceSiteName: sourceSiteName,
+              gateway: buildHazmatGateway(),
+            ),
+          ),
+        );
+      },
     );
   }
 

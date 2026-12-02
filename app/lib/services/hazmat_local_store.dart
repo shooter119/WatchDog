@@ -240,6 +240,27 @@ class HazmatLocalStore {
     return _deduplicateItems(items).length;
   }
 
+  /// 返回去重后的全部活跃危化品列表（服务端记录优先于内置种子）。
+  Future<List<HazmatItem>> loadAllActive() async {
+    await ensureInitialized();
+    final items = await _loadAllRawItems();
+    return _deduplicateItems(items);
+  }
+
+  /// 按 ID 精确查找活跃危化品；若已下线或不存在则返回 null。
+  Future<HazmatItem?> getById(String id) async {
+    final cleanId = id.trim();
+    if (cleanId.isEmpty) return null;
+    await ensureInitialized();
+    final raw = await _loadAllRawItems();
+    for (final item in raw) {
+      if (item.id == cleanId && item.active) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   Future<int> getLastSyncAt() async {
     await ensureInitialized();
     if (_memoryFallback || _db == null) return _memoryLastSyncAt;

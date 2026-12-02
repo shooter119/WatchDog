@@ -20,6 +20,34 @@ function text(value, max = 2000, required = false) {
   }
   return value.trim();
 }
+function optionalText(value, max = 2000) {
+  if (value === undefined || value === null) return '';
+  return text(value, max, false);
+}
+function normalizeLinkedHazmats(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > 30) {
+    throw forceError('关联危化品最多30项', 'KEY_SITE_INVALID');
+  }
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw forceError('关联危化品格式无效', 'KEY_SITE_INVALID');
+    }
+    const id = text(item.id, 128, true);
+    if (/[\u0000-\u001F\u007F]/.test(id)) {
+      throw forceError('关联危化品标识无效', 'KEY_SITE_INVALID');
+    }
+    const name = text(item.name, 160, true);
+    const unNumber = optionalText(item.unNumber, 32);
+    const hazardClass = optionalText(item.hazardClass, 120);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name, unNumber, hazardClass });
+  }
+  return out;
+}
 function profile(input) {
   return {
     name: text(input.name, 160, true),
@@ -54,11 +82,19 @@ function content(input) {
         if (page !== null && (!Number.isInteger(page) || page < 1 || page > 200)) throw forceError('来源页码无效', 'KEY_SITE_SOURCE_INVALID');
         return { attachmentId, page, paragraph: text(source.paragraph, 300) };
       });
-      return { ...(entry.kind ? { kind: entry.kind } : {}), title: text(entry.title, 200, true), body: text(entry.body, 20000), fields, sources };
+      const linkedHazmats = normalizeLinkedHazmats(entry.linkedHazmats);
+      return {
+        ...(entry.kind ? { kind: entry.kind } : {}),
+        title: text(entry.title, 200, true),
+        body: text(entry.body, 20000),
+        fields,
+        sources,
+        ...(linkedHazmats.length ? { linkedHazmats } : {}),
+      };
     });
   }
   if (Buffer.byteLength(JSON.stringify(result)) > 400000) throw forceError('结构化资料超过400KB限制', 'KEY_SITE_INVALID', 413);
   return result;
 }
 const attachmentIds = data => [...new Set(MODULES.flatMap(module => data[module].flatMap(entry => entry.sources.map(source => source.attachmentId))))];
-module.exports = { MODULES, FIELDS, SCHEMA, fieldsFor, emptyContent, text, profile, content, attachmentIds };
+module.exports = { MODULES, FIELDS, SCHEMA, fieldsFor, emptyContent, text, profile, content, attachmentIds, normalizeLinkedHazmats };
