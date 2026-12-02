@@ -64,6 +64,7 @@ class _KeySiteDetailLoader extends StatefulWidget {
 class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
   late Future<KeySiteVersion> _data;
   KeySiteHazmatCatalog _hazmatCatalog = KeySiteHazmatCatalog(const []);
+  bool _hazmatCatalogLoaded = false;
 
   @override
   void initState() {
@@ -77,9 +78,15 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
       final items = await widget.gateway.effectiveHazmatLocalStore
           .loadAllActive();
       if (!mounted) return;
-      setState(() => _hazmatCatalog = KeySiteHazmatCatalog(items));
+      setState(() {
+        _hazmatCatalog = KeySiteHazmatCatalog(items);
+        _hazmatCatalogLoaded = true;
+      });
     } catch (_) {
       // 本地危化品词库不可用时静默降级，仍展示显式关联项并在点击时给出提示
+      if (mounted) {
+        setState(() => _hazmatCatalogLoaded = true);
+      }
     }
   }
 
@@ -112,7 +119,10 @@ class _KeySiteDetailLoaderState extends State<_KeySiteDetailLoader> {
             return const StatePlaceholder.loading(message: '正在加载重点单位资料...');
           }
           final site = snapshot.data!;
-          final resolvedHazmats = _hazmatCatalog.resolveForSite(site);
+          final resolvedHazmats = _hazmatCatalog.resolveForSite(
+            site,
+            catalogLoaded: _hazmatCatalogLoaded,
+          );
           return KeySiteDetailContent(
             site: site,
             resolvedHazmats: resolvedHazmats,

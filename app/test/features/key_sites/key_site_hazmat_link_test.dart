@@ -147,6 +147,121 @@ void main() {
       expect(resolved4.length, 1);
       expect(resolved4.first.isAvailable, isFalse);
       expect(resolved4.first.item, isNull);
+      expect(resolved4.first.isLoading, isFalse);
+
+      // 5. 词库尚未加载完成时（catalogLoaded: false），显式关联项标记加载中而非下线态
+      final resolvedLoading = catalog.resolveForEntry(
+        offlineEntry,
+        module: 'hazards',
+        catalogLoaded: false,
+      );
+      expect(resolvedLoading.length, 1);
+      expect(resolvedLoading.first.isLoading, isTrue);
+    });
+
+    test('P1-1 回归：ASCII 词边界校验，CO2/1.6 bar/Tank-01/NaOH/H2O/Li-ion 不误命中短别名', () {
+      const co = HazmatItem(
+        id: 'seed_co_1016',
+        nameCn: '一氧化碳',
+        aliases: <String>['CO'],
+        unNumber: '1016',
+      );
+      const ar = HazmatItem(
+        id: 'seed_ar_1006',
+        nameCn: '液氩',
+        aliases: <String>['Ar'],
+        unNumber: '1006',
+      );
+      const na = HazmatItem(
+        id: 'seed_na_1428',
+        nameCn: '金属钠',
+        aliases: <String>['Na'],
+        unNumber: '1428',
+      );
+      const h2 = HazmatItem(
+        id: 'seed_h2_1049',
+        nameCn: '氢气',
+        aliases: <String>['H2'],
+        unNumber: '1049',
+      );
+      const li = HazmatItem(
+        id: 'seed_li_1415',
+        nameCn: '金属锂',
+        aliases: <String>['Li'],
+        unNumber: '1415',
+      );
+      const an = HazmatItem(
+        id: 'seed_an_1942',
+        nameCn: '硝酸铵',
+        aliases: <String>['AN'],
+        unNumber: '1942',
+      );
+
+      final catalog = KeySiteHazmatCatalog(const <HazmatItem>[
+        co,
+        ar,
+        na,
+        h2,
+        li,
+        an,
+      ]);
+
+      const falsePositiveEntry = KeySiteEntry(
+        kind: 'storageTank',
+        title: 'Tank-01 储罐（CO2 灭火、工作压力 1.6 bar）',
+        fields: <String, String>{
+          'composition': 'NaOH 溶液与 H2O 冷却循环，配 Li-ion 备用电源',
+        },
+      );
+      expect(
+        catalog.resolveForEntry(falsePositiveEntry, module: 'hazards'),
+        isEmpty,
+      );
+
+      // 独立 ASCII 化学式正常命中
+      const exactAsciiEntry = KeySiteEntry(
+        kind: 'storageTank',
+        title: 'CO 压缩机房与 H2 汇流排',
+      );
+      final matched = catalog.resolveForEntry(
+        exactAsciiEntry,
+        module: 'hazards',
+      );
+      expect(
+        matched.map((e) => e.id).toSet(),
+        equals(<String>{'seed_co_1016', 'seed_h2_1049'}),
+      );
+    });
+
+    test('P1-2 回归：长词重复出现全量占位，“乙醇汽油…乙醇汽油”不被短词乙醇/汽油误命中', () {
+      const ethanolGasoline = HazmatItem(
+        id: 'seed_e10_3475',
+        nameCn: '乙醇汽油',
+        unNumber: '3475',
+      );
+      const ethanol = HazmatItem(
+        id: 'seed_ethanol_1170',
+        nameCn: '乙醇',
+        unNumber: '1170',
+      );
+      const gasoline = HazmatItem(
+        id: 'seed_gasoline_1203',
+        nameCn: '汽油',
+        unNumber: '1203',
+      );
+
+      final catalog = KeySiteHazmatCatalog(const <HazmatItem>[
+        ethanolGasoline,
+        ethanol,
+        gasoline,
+      ]);
+
+      const repeatedEntry = KeySiteEntry(
+        kind: 'storageTank',
+        title: '乙醇汽油储罐，日常储存乙醇汽油 50 吨，乙醇汽油严禁明火',
+      );
+      final matched = catalog.resolveForEntry(repeatedEntry, module: 'hazards');
+      expect(matched.map((e) => e.id).toList(), <String>['seed_e10_3475']);
     });
   });
 
@@ -258,6 +373,86 @@ void main() {
       expect(find.text('金属钠'), findsWidgets);
       expect(find.textContaining('严禁用水'), findsWidgets);
       expect(find.textContaining('关联重点单位：示例化工有限公司'), findsOneWidget);
+    });
+
+    testWidgets('P2-1 & P2-4 回归：tacticalBrief 卡片底部渲染危化品芯片，加载中点击不误报下线', (
+      WidgetTester tester,
+    ) async {
+      ResolvedKeySiteHazmat? tapped;
+      const briefEntry = KeySiteEntry(
+        kind: 'tacticalBrief',
+        title: '作战速览与红线',
+        fields: <String, String>{
+          'fatalHazards': '库区存放金属钠与液氨，严禁误用水扑救',
+          'extinguishingTaboo': '严禁直流水',
+        },
+      );
+      const loadingTarget = ResolvedKeySiteHazmat(
+        id: 'seed_nh3_1005',
+        name: '液氨',
+        unNumber: '1005',
+        item: null,
+        isExplicit: true,
+        isLoading: true,
+      );
+      const readyTarget = ResolvedKeySiteHazmat(
+        id: 'seed_na_1428',
+        name: '金属钠',
+        unNumber: '1428',
+        item: _sodium,
+        isExplicit: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildCommandTheme(Brightness.light),
+          home: CommandScaffold(
+            appBar: AppBar(title: const Text('作战信息卡')),
+            body: Builder(
+              builder: (BuildContext ctx) => ListView(
+                padding: const EdgeInsets.all(DsSpacing.pageMargin),
+                children: <Widget>[
+                  KeySiteEntryCard(
+                    entry: briefEntry,
+                    module: 'cards',
+                    resolvedHazmats: const <ResolvedKeySiteHazmat>[
+                      loadingTarget,
+                      readyTarget,
+                    ],
+                    onTapHazmat: (target) {
+                      tapped = target;
+                      handleKeySiteHazmatTap(
+                        ctx,
+                        target,
+                        onOpenHazmat: (_, __, {String sourceSiteName = ''}) {},
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // tacticalBrief 卡片底部渲染出危化品速查芯片
+      final loadingChip = find.byKey(
+        const ValueKey<String>('key-site-hazmat-chip-seed_nh3_1005'),
+      );
+      final readyChip = find.byKey(
+        const ValueKey<String>('key-site-hazmat-chip-seed_na_1428'),
+      );
+      expect(loadingChip, findsOneWidget);
+      expect(readyChip, findsOneWidget);
+
+      // 加载中点击提示“正在加载”，绝不误报“已下线”
+      await tester.ensureVisible(loadingChip);
+      await tester.tap(loadingChip);
+      await tester.pumpAndSettle();
+      expect(tapped?.id, 'seed_nh3_1005');
+      expect(find.textContaining('正在加载'), findsOneWidget);
+      expect(find.textContaining('下线'), findsNothing);
     });
 
     for (final brightness in Brightness.values) {

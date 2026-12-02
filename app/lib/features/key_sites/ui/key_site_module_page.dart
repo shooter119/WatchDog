@@ -71,12 +71,15 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
   String _query = '';
   String _selectedKind = '';
   KeySiteHazmatCatalog _hazmatCatalog = KeySiteHazmatCatalog(const []);
+  bool _hazmatCatalogLoaded = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.module == 'hazards' || widget.module == 'cards') {
       _loadHazmatCatalog();
+    } else {
+      _hazmatCatalogLoaded = true;
     }
   }
 
@@ -85,9 +88,15 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
       final items = await widget.gateway.effectiveHazmatLocalStore
           .loadAllActive();
       if (!mounted) return;
-      setState(() => _hazmatCatalog = KeySiteHazmatCatalog(items));
+      setState(() {
+        _hazmatCatalog = KeySiteHazmatCatalog(items);
+        _hazmatCatalogLoaded = true;
+      });
     } catch (_) {
       // 本地词库异常时静默降级，仍保留显式关联展示与友好提示
+      if (mounted) {
+        setState(() => _hazmatCatalogLoaded = true);
+      }
     }
   }
 
@@ -289,6 +298,7 @@ class _KeySiteModuleBodyState extends State<_KeySiteModuleBody> {
               resolvedHazmats: _hazmatCatalog.resolveForEntry(
                 indexed.value,
                 module: widget.module,
+                catalogLoaded: _hazmatCatalogLoaded,
               ),
               onTapHazmat: (target) => handleKeySiteHazmatTap(
                 context,

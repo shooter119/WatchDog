@@ -11,6 +11,7 @@ class ResolvedKeySiteHazmat {
     this.hazardClass = '',
     this.item,
     this.isExplicit = false,
+    this.isLoading = false,
   });
 
   final String id;
@@ -19,6 +20,7 @@ class ResolvedKeySiteHazmat {
   final String hazardClass;
   final HazmatItem? item;
   final bool isExplicit;
+  final bool isLoading;
 
   bool get isAvailable => item != null;
 
@@ -81,12 +83,44 @@ class KeySiteHazmatCatalog {
 
   bool get isEmpty => _byId.isEmpty;
 
+  static bool _isAsciiAlnum(int codeUnit) =>
+      (codeUnit >= 0x30 && codeUnit <= 0x39) ||
+      (codeUnit >= 0x61 && codeUnit <= 0x7A);
+
+  static bool _isAsciiLetter(int codeUnit) =>
+      codeUnit >= 0x61 && codeUnit <= 0x7A;
+
+  /// 校验 ASCII 边界：若词条首/尾字符为 ASCII 字母数字，则要求相邻字符非 [a-z0-9]，
+  /// 且不切分英文连字符复合词（如 Li-ion），避免 CO2/bar/NaOH/H2O/Tank-01 误命中。
+  static bool _hasValidAsciiBoundary(String lower, int idx, int end, String term) {
+    final startsAscii = _isAsciiAlnum(term.codeUnitAt(0));
+    if (startsAscii && idx > 0) {
+      final prev = lower.codeUnitAt(idx - 1);
+      if (_isAsciiAlnum(prev)) return false;
+      if (prev == 0x2D && idx >= 2 && _isAsciiLetter(lower.codeUnitAt(idx - 2))) {
+        return false;
+      }
+    }
+    final endsAscii = _isAsciiAlnum(term.codeUnitAt(term.length - 1));
+    if (endsAscii && end < lower.length) {
+      final next = lower.codeUnitAt(end);
+      if (_isAsciiAlnum(next)) return false;
+      if (next == 0x2D &&
+          end + 1 < lower.length &&
+          _isAsciiLetter(lower.codeUnitAt(end + 1))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// 解析单条重点单位记录的关联危化品：
   /// 1. 优先保留后台显式关联的 `entry.linkedHazmats`（按 `id` 精确解析，缺失时保留下线占位）；
-  /// 2. 兼容存量纯文本记录，按 UN 编号与品名/别名（长词优先、单字仅独立词匹配）自动识别兜底。
+  /// 2. 兼容存量纯文本记录，按 UN 编号与品名/别名（长词优先全量占位、ASCII 词边界保护、单字仅独立词匹配）自动识别兜底。
   List<ResolvedKeySiteHazmat> resolveForEntry(
     KeySiteEntry entry, {
     required String module,
+    bool catalogLoaded = true,
   }) {
     final result = <ResolvedKeySiteHazmat>[];
     final seenIds = <String>{};
@@ -107,6 +141,7 @@ class KeySiteHazmatCatalog {
               : ref.hazardClass,
           item: matched,
           isExplicit: true,
+          isLoading: !catalogLoaded && matched == null,
         ),
       );
     }
@@ -155,7 +190,7 @@ class KeySiteHazmatCatalog {
         if (item != null) addAuto(item);
       }
 
-      // 2b. 长词优先匹配（避免短子串误匹配）
+      // 2b. 长词优先全量占位匹配（校验 ASCII 边界，并占满同一文本内所有非重叠区间）
       final claimed = <(int, int)>[];
       for (final entryTerm in _multiCharTerms) {
         final term = entryTerm.termLower;
@@ -164,13 +199,18 @@ class KeySiteHazmatCatalog {
           final idx = lower.indexOf(term, start);
           if (idx == -1) break;
           final end = idx + term.length;
+          if (!_hasValidAsciiBoundary(lower, idx, end, term)) {
+            start = idx + 1;
+            continue;
+          }
           final overlaps = claimed.any(
             (range) => idx < range.$2 && end > range.$1,
           );
           if (!overlaps) {
             claimed.add((idx, end));
             addAuto(entryTerm.item);
-            break;
+            start = end;
+            continue;
           }
           start = idx + 1;
         }
@@ -190,7 +230,10 @@ class KeySiteHazmatCatalog {
   }
 
   /// 汇总整家重点单位涉及的全部危化品（优先扫描 hazards，再扫描 cards，自动去重）。
-  List<ResolvedKeySiteHazmat> resolveForSite(KeySiteVersion site) {
+  List<ResolvedKeySiteHazmat> resolveForSite(
+    KeySiteVersion site, {
+    bool catalogLoaded = true,
+  }) {
     final result = <ResolvedKeySiteHazmat>[];
     final seen = <String>{};
 
@@ -198,7 +241,11 @@ class KeySiteHazmatCatalog {
       final entries = (site.content[module] ?? const <KeySiteEntry>[])
           .where(isKeySiteEntryMeaningful);
       for (final entry in entries) {
-        for (final resolved in resolveForEntry(entry, module: module)) {
+        for (final resolved in resolveForEntry(
+          entry,
+          module: module,
+          catalogLoaded: catalogLoaded,
+        )) {
           if (seen.add(resolved.dedupKey)) {
             result.add(resolved);
           }

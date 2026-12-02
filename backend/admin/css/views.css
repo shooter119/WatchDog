@@ -256,7 +256,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--surface-muted);
-    overflow: hidden;
+    overflow: visible;
   }
 
   .record-card-summary {
@@ -264,6 +264,7 @@
     padding: 12px 16px;
     background: var(--surface);
     border-bottom: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -278,6 +279,7 @@
 
   .record-card:not([open]) .record-card-summary {
     border-bottom: none;
+    border-radius: var(--radius-md);
   }
 
   .record-card-heading {
@@ -1334,6 +1336,9 @@
     font-size: 11px;
     color: var(--text-secondary);
     white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .hazmat-chip-remove {
@@ -1423,6 +1428,19 @@
     font-size: 12px;
     color: var(--text-secondary);
     word-break: break-word;
+  }
+
+  @media (max-width: 640px) {
+    .hazmat-chip {
+      flex-wrap: wrap;
+      border-radius: var(--radius-md);
+      padding: 6px 8px 6px 10px;
+    }
+
+    .hazmat-chip-class {
+      white-space: normal;
+      word-break: break-word;
+    }
   }
 
   /* Disable hover-only risk popover on touch devices; row tap opens full drawer */

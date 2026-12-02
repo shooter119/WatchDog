@@ -19,6 +19,18 @@ void handleKeySiteHazmatTap(
   KeySiteHazmatOpener? onOpenHazmat,
   String sourceSiteName = '',
 }) {
+  if (target.isLoading) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('危化品信息库正在加载，请稍候重试'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    return;
+  }
   final item = target.item;
   if (item == null || onOpenHazmat == null) {
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -58,7 +70,12 @@ class KeySiteHazmatChip extends StatelessWidget {
     final Color fg;
     final IconData leadingIcon;
 
-    if (item == null) {
+    if (target.isLoading) {
+      bg = colors.brand.withValues(alpha: 0.08);
+      border = colors.brand.withValues(alpha: 0.25);
+      fg = colors.brandText;
+      leadingIcon = DsIcons.toolHazmat;
+    } else if (item == null) {
       final tone = colors.statusColors(DsStatus.neutral);
       bg = tone.pillBg;
       border = colors.border;
@@ -123,7 +140,9 @@ class KeySiteHazmatChip extends StatelessWidget {
                 ),
                 const SizedBox(width: DsSpacing.xs),
                 Icon(
-                  target.isAvailable ? DsIcons.chevronRight : DsIcons.info,
+                  (target.isAvailable || target.isLoading)
+                      ? DsIcons.chevronRight
+                      : DsIcons.info,
                   size: DsSizes.iconSm,
                   color: fg,
                 ),

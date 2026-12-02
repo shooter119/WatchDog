@@ -42,7 +42,12 @@ class KeySiteEntryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return switch (entry.kind) {
       'contact' => KeySiteCommonCards.buildContact(context, entry),
-      'tacticalBrief' => KeySiteCommonCards.buildTacticalBrief(context, entry),
+      'tacticalBrief' => KeySiteCommonCards.buildTacticalBrief(
+          context,
+          entry,
+          resolvedHazmats: resolvedHazmats,
+          onTapHazmat: onTapHazmat,
+        ),
       'accessAndSurroundings' || 'surroundings' =>
         KeySiteCommonCards.buildAccess(context, entry),
       'waterAndFireSystem' || 'fireProtection' =>

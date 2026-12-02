@@ -828,4 +828,17 @@ test('重点单位管理台关联危化品库：模型序列化、智能辅助�
   assert.equal(pickerMod.filterHazmatCatalog(catalog, 'UN1428', new Set())[0].id, 'seed_na_1428');
   assert.equal(pickerMod.filterHazmatCatalog(catalog, '无水氨', new Set())[0].id, 'seed_nh3_1005');
   assert.equal(pickerMod.filterHazmatCatalog(catalog, '液氨', new Set(['seed_nh3_1005'])).length, 0);
+
+  // P2 样式与交互回归：不裁切下拉框、窄屏芯片折行与省略、外部点击关闭、30项上限提示
+  const viewsCss = fs.readFileSync(path.join(adminDir, 'css', 'views.css'), 'utf8');
+  assert.match(viewsCss, /\.record-card\s*\{[^}]*overflow:\s*visible/i);
+  assert.match(viewsCss, /\.hazmat-chip-class\s*\{[^}]*text-overflow:\s*ellipsis/i);
+  assert.match(viewsCss, /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.hazmat-chip\s*\{[^}]*flex-wrap:\s*wrap/i);
+
+  const pickerJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'hazmat-picker.js'), 'utf8');
+  assert.match(pickerJs, /addEventListener\('pointerdown'/);
+  assert.doesNotMatch(pickerJs, /addEventListener\('blur'/);
+
+  const editorJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'editor.js'), 'utf8');
+  assert.match(editorJs, /单个条目最多关联 30 种危化品/);
 });

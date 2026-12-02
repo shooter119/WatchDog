@@ -483,7 +483,15 @@ export function renderSiteEditorView({
       ? createHazmatPicker({
         record: rec,
         onSelect: (hazmat) => {
-          rec.linkedHazmats = addLinkedHazmat(rec.linkedHazmats, hazmat);
+          const prevList = normalizeLinkedHazmatList(rec.linkedHazmats);
+          const nextList = addLinkedHazmat(prevList, hazmat);
+          if (nextList.length === prevList.length) {
+            if (prevList.length >= 30) {
+              toast.warn('单个条目最多关联 30 种危化品');
+            }
+            return;
+          }
+          rec.linkedHazmats = nextList;
           const autofilled = applyHazmatAutofill(rec, hazmat, fieldKeys);
           if (autofilled.title) {
             titleInput.value = rec.title;

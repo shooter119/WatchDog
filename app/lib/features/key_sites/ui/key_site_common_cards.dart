@@ -4,6 +4,8 @@ import '../../../core/ui/phone_text.dart';
 import '../../../design_system/design_system.dart';
 import '../data/models/key_sites.dart';
 import 'key_site_card_primitives.dart';
+import 'key_site_hazmat_resolver.dart';
+import 'key_site_hazmat_widgets.dart';
 import 'key_site_tactical_helpers.dart';
 
 /// 通用底座实战卡片集合（联系人、作战速览、进场毗邻、供水与固定设施、旧版单位概况）。
@@ -130,7 +132,12 @@ class KeySiteCommonCards {
     );
   }
 
-  static Widget buildTacticalBrief(BuildContext context, KeySiteEntry entry) {
+  static Widget buildTacticalBrief(
+    BuildContext context,
+    KeySiteEntry entry, {
+    List<ResolvedKeySiteHazmat> resolvedHazmats = const <ResolvedKeySiteHazmat>[],
+    ValueChanged<ResolvedKeySiteHazmat>? onTapHazmat,
+  }) {
     final ds = context.ds;
     final colors = ds.colors;
     final fatal = _f(entry, 'fatalHazards');
@@ -209,6 +216,13 @@ class KeySiteCommonCards {
               Divider(height: 1, color: colors.border),
               const SizedBox(height: DsSpacing.sm),
               KeySiteSmartFieldsBlock(fields: rest),
+            ],
+            if (resolvedHazmats.isNotEmpty && onTapHazmat != null) ...<Widget>[
+              const SizedBox(height: DsSpacing.sm),
+              KeySiteEntryHazmatLinks(
+                hazmats: resolvedHazmats,
+                onTapHazmat: onTapHazmat,
+              ),
             ],
           ],
         ),

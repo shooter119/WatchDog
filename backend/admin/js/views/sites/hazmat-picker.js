@@ -244,14 +244,54 @@ export function createHazmatPicker({
     }
   }
 
-  searchInput.addEventListener('focus', () => {
+  const pickerRoot = el(
+    'div',
+    { className: 'form-field form-span-full hazmat-picker' },
+    el('label', { className: 'form-label' }, '关联危化品信息库（可选，支持多选）'),
+    chipsEl,
+    el('div', { className: 'hazmat-picker-search-wrap' }, searchInput, dropdownEl),
+  );
+
+  let outsideListenerAttached = false;
+  function handleOutsidePointerDown(event) {
+    if (!pickerRoot.isConnected) {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+      outsideListenerAttached = false;
+      return;
+    }
+    if (!pickerRoot.contains(event.target)) {
+      dropdownOpen = false;
+      renderDropdown();
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+      outsideListenerAttached = false;
+    }
+  }
+
+  function openDropdown() {
     dropdownOpen = true;
     renderDropdown();
+    if (!outsideListenerAttached && typeof document !== 'undefined') {
+      document.addEventListener('pointerdown', handleOutsidePointerDown, true);
+      outsideListenerAttached = true;
+    }
+  }
+
+  function closeDropdown() {
+    dropdownOpen = false;
+    renderDropdown();
+    if (outsideListenerAttached && typeof document !== 'undefined') {
+      document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+      outsideListenerAttached = false;
+    }
+  }
+
+  searchInput.addEventListener('focus', () => {
+    openDropdown();
     ensureCatalogLoaded();
   });
 
   searchInput.addEventListener('input', () => {
-    dropdownOpen = true;
+    openDropdown();
     if (!Array.isArray(catalog) && !loading) {
       ensureCatalogLoaded();
     } else {
@@ -261,25 +301,11 @@ export function createHazmatPicker({
 
   searchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      dropdownOpen = false;
-      renderDropdown();
+      closeDropdown();
     }
-  });
-
-  searchInput.addEventListener('blur', () => {
-    setTimeout(() => {
-      dropdownOpen = false;
-      renderDropdown();
-    }, 150);
   });
 
   renderChips();
 
-  return el(
-    'div',
-    { className: 'form-field form-span-full hazmat-picker' },
-    el('label', { className: 'form-label' }, '关联危化品信息库（可选，支持多选）'),
-    chipsEl,
-    el('div', { className: 'hazmat-picker-search-wrap' }, searchInput, dropdownEl),
-  );
+  return pickerRoot;
 }
