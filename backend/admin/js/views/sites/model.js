@@ -186,11 +186,161 @@ export function buildOutlineGroups(siteType, content, schema) {
 
 export const OUTLINE_GROUPS = buildOutlineGroups('化工/易燃易爆', {}, null);
 
+export const DEFAULT_TRI_STATE_FIELDS = {
+  aerialOperationSide: '选填位置与净空（如 南侧空地，无架空线）',
+  fireAlarm: '选填备注（如 联动正常/主机位置）',
+  sprinklerSystem: '选填备注（如 湿式系统/覆盖楼层）',
+  smokeExhaust: '选填备注（如 机械排烟/屋顶风机）',
+  gasExtinguishing: '选填备注（如 七氟丙烷/配电室与机房）',
+  emergencyBroadcast: '选填备注（如 分区联动正常）',
+  firePool: '选填容量与取水口（如 500m³，南侧门卫旁）',
+  siameseConnections: '选填位置与对应系统（如 东门2具喷淋+2具消火栓）',
+  onsiteHydrants: '选填数量与分布（如 室外6具、每层室内4具）',
+  naturalWater: '选填位置与取水方式（如 厂北200m河道，可停靠吸水）',
+  onsiteAgents: '选填药剂与微站位置（如 东门微站，抗溶性泡沫2吨）',
+  coolingAndFoam: '选填接口位置与形式（如 固定喷淋+半固定泡沫接口在堤外）',
+  nitrogenBlanket: '选填备注（如 储罐顶氮封保护）',
+  dikeAndDrain: '选填容积与排污阀位置（如 有效容积800m³，西南角常闭阀）',
+  containment: '选填围堰/事故池情况（如 15cm防漏围堰+地沟导流）',
+  undergroundFloors: '选填层数与用途（如 B1商业、B2-B3车库）',
+  refugeFloors: '选填避难层楼层（如 15F、30F）',
+  fireElevators: '选填数量、位置与迫降方式（如 2台，核心筒东西侧，首层迫降）',
+  smokeStairs: '选填楼梯间分布与通屋顶情况（如 东西2部剪刀梯通屋面）',
+  atriumFloors: '选填贯通楼层（如 1-5F 中庭贯通）',
+  nightLockStatus: '选填反锁/防盗窗位置（如 22点后南侧门反锁，3F以上有防盗网）',
+  fireCompartment: '选填分区与卷帘情况（如 4个防火分区，特级防火卷帘）',
+  smokeVents: '选填排烟窗/破拆点位置（如 屋面电动天窗+北侧可破拆窗）',
+  protectionRequirements: '选填保护要点（如 机房防水渍、文物防污损）',
+};
+
+const REPEATABLE_TITLE_META = {
+  storageTank: { label: '介质与储罐名称', placeholder: '如 1# 乙醇储罐' },
+  warehouseStock: { label: '危化品名称', placeholder: '如 丙酮、液氨' },
+  productionUnit: { label: '装置名称', placeholder: '如 1# 合成车间' },
+  plantStructure: { label: '厂房/库房名称', placeholder: '如 2# 钢结构车间' },
+  storageLogistics: { label: '主要可燃物/风险点名称', placeholder: '如 锂电充电区、纸箱仓库' },
+  keyHazardArea: { label: '高危部位名称', placeholder: '如 地下新能源车库、医用液氧站' },
+};
+
+export function getTriStateFields(schema) {
+  return (schema?.triStateFields && Object.keys(schema.triStateFields).length > 0)
+    ? schema.triStateFields
+    : DEFAULT_TRI_STATE_FIELDS;
+}
+
+export function isTriStateField(fieldKey, schema) {
+  return Object.hasOwn(getTriStateFields(schema), fieldKey);
+}
+
+export function getTriStateNotePlaceholder(fieldKey, schema) {
+  const map = getTriStateFields(schema);
+  return map[fieldKey] || '选填简要位置或参数说明';
+}
+
+export function parseTriStateValue(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return { state: 'unset', note: '' };
+  if (['无', '没有', '否', '暂无', '无此设施', '不具备'].includes(s)) {
+    return { state: 'no', note: '' };
+  }
+  if (['有', '是', '具备'].includes(s)) {
+    return { state: 'yes', note: '' };
+  }
+  const parenMatch = s.match(/^有[（(]([\s\S]*)[）)]$/);
+  if (parenMatch) {
+    return { state: 'yes', note: parenMatch[1].trim() };
+  }
+  const colonMatch = s.match(/^有[：:\s]+([\s\S]+)$/);
+  if (colonMatch) {
+    return { state: 'yes', note: colonMatch[1].trim() };
+  }
+  return { state: 'yes', note: s };
+}
+
+export function formatTriStateValue(state, note = '') {
+  if (state === 'no') return '无';
+  if (state === 'yes') {
+    const trimmed = String(note ?? '').trim();
+    return trimmed ? `有（${trimmed}）` : '有';
+  }
+  return '';
+}
+
+export function composeContactTitle(fields, fallback = '实战联系人') {
+  const pos = String(fields?.position ?? '').trim();
+  const name = String(fields?.contact ?? '').trim();
+  if (pos && name) return `${pos} · ${name}`;
+  if (pos || name) return pos || name;
+  const phone = String(fields?.phone ?? '').trim();
+  if (phone) return phone;
+  return fallback;
+}
+
+export function getTitleMeta(module, kind, schema) {
+  if (kind === 'contact') {
+    return { hidden: true, autoFromContact: true, autoFromKind: false, label: '', placeholder: '' };
+  }
+  if (kind && !isKindRepeatable(kind, schema)) {
+    return { hidden: true, autoFromContact: false, autoFromKind: true, label: '', placeholder: '' };
+  }
+  if (kind && REPEATABLE_TITLE_META[kind]) {
+    return { hidden: false, autoFromContact: false, autoFromKind: false, ...REPEATABLE_TITLE_META[kind] };
+  }
+  if (!kind && module === 'maps') {
+    return { hidden: false, autoFromContact: false, autoFromKind: false, label: '图纸/全景分组名称', placeholder: '如 厂区总平面图、北门 360° 全景' };
+  }
+  if (!kind && module === 'plans') {
+    return { hidden: false, autoFromContact: false, autoFromKind: false, label: '预案名称/章节标题', placeholder: '如 储罐区泄漏应急处置预案' };
+  }
+  return { hidden: false, autoFromContact: false, autoFromKind: false, label: '条目标题', placeholder: '填写条目标题' };
+}
+
 export function getFieldsForRecord(schema, module, kind) {
   if (kind && schema?.kinds?.[kind]?.fields) {
     return schema.kinds[kind].fields;
   }
-  return schema?.legacyFields?.[module] || [];
+  const legacy = schema?.legacyFields?.[module] || [];
+  if (!kind && module === 'maps') {
+    return legacy.filter((k) => k !== 'versionLabel');
+  }
+  return legacy;
+}
+
+export function getDeprecatedFieldsForRecord(schema, module, kind) {
+  if (kind && Array.isArray(schema?.kinds?.[kind]?.deprecatedFields)) {
+    return schema.kinds[kind].deprecatedFields;
+  }
+  if (!kind && module === 'maps') {
+    return ['versionLabel'];
+  }
+  return [];
+}
+
+export function buildSiteOverviewMergeSummary(existingSummary, siteOverviewRecords) {
+  const parts = [];
+  const base = String(existingSummary ?? '').trim();
+  if (base) parts.push(base);
+
+  const mergeFields = [
+    ['useAndZones', '使用性质及功能分区'],
+    ['buildingStructure', '建筑结构'],
+    ['siteArea', '占地面积'],
+    ['buildingArea', '建筑面积'],
+    ['notes', '补充说明'],
+  ];
+
+  for (const rec of siteOverviewRecords || []) {
+    if (!rec || rec.removed) continue;
+    const f = rec.fields || {};
+    const lines = [];
+    for (const [key, label] of mergeFields) {
+      const val = String(f[key] ?? '').trim();
+      if (val) lines.push(`${label}：${val}`);
+    }
+    if (lines.length) parts.push(lines.join('\n'));
+  }
+
+  return parts.join('\n').trim().slice(0, 2000);
 }
 
 export function getFieldLabel(schema, field) {
@@ -227,6 +377,7 @@ export function sanitizeSiteProfilePayload(site, overrides = {}) {
     address: String(merged.address ?? '').trim(),
     district: String(merged.district ?? '').trim(),
     site_type: String(merged.site_type ?? '').trim(),
+    summary: String(merged.summary ?? '').trim(),
     owner_unit_id: merged.owner_unit_id || undefined,
     active: merged.active !== undefined ? Boolean(merged.active) : true,
     revision: base.revision !== undefined ? base.revision : undefined,
@@ -238,12 +389,12 @@ export function sanitizeSiteProfilePayload(site, overrides = {}) {
  * maps module cleanly resolves mutual exclusion between 360 panos and flat maps,
  * and empty shell records (0 fields, 0 body, 0 sources) are automatically stripped.
  */
-export function serializeModuleEntries(module, records) {
+export function serializeModuleEntries(module, records, schema = null) {
   const output = [];
   for (const rec of records || []) {
     if (rec.removed) continue;
 
-    const title = String(rec.title ?? '').trim();
+    const rawTitle = String(rec.title ?? '').trim();
     const body = String(rec.body ?? '').trim();
     const fields = {};
     let hasFieldValue = false;
@@ -289,8 +440,15 @@ export function serializeModuleEntries(module, records) {
       continue;
     }
 
+    let resolvedTitle = rawTitle || rec.defaultTitle || '未命名条目';
+    if (rec.kind === 'contact') {
+      resolvedTitle = composeContactTitle(fields, rawTitle || rec.defaultTitle || '实战联系人');
+    } else if (rec.kind && !isKindRepeatable(rec.kind, schema)) {
+      resolvedTitle = rec.defaultTitle || schema?.kinds?.[rec.kind]?.label || rawTitle || '未命名条目';
+    }
+
     const entry = {
-      title: title || rec.defaultTitle || '未命名条目',
+      title: resolvedTitle.slice(0, 200),
       body,
       fields,
       sources,
@@ -306,7 +464,7 @@ export function serializeModuleEntries(module, records) {
  * 仅保留后端允许的 5 个标准资料模块键，用当前编辑模块的最新序列化条目覆盖对应模块，
  * 同时完整保留其余 4 个模块已有草稿内容，防止报「资料模块无效」或误清空其他模块。
  */
-export function buildDraftSavePayload({ currentContent, activeModule, records, revision }) {
+export function buildDraftSavePayload({ currentContent, activeModule, records, revision, schema = null }) {
   const source = currentContent && typeof currentContent === 'object' && !Array.isArray(currentContent)
     ? currentContent
     : {};
@@ -315,7 +473,7 @@ export function buildDraftSavePayload({ currentContent, activeModule, records, r
     nextContent[mod] = Array.isArray(source[mod]) ? source[mod] : [];
   }
   if (CONTENT_MODULES.includes(activeModule)) {
-    nextContent[activeModule] = serializeModuleEntries(activeModule, records);
+    nextContent[activeModule] = serializeModuleEntries(activeModule, records, schema);
   }
   return {
     revision,

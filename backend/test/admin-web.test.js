@@ -76,7 +76,7 @@ before(async () => {
     origin: 'https://fireman119.xyz',
   }));
   app.use('/api/admin-hazmats-test', (req, _res, next) => {
-    req.admin = { id: 'platform_1', unit_id: 'unit_a', real_name: '张三' };
+    req.admin = { id: 'platform_1', unit_id: 'unit_a', real_name: '张三', admin_role: 'platform_admin' };
     next();
   }, createHazmatAdminRouter(hazmats, { audit: async () => {} }));
 
@@ -750,4 +750,105 @@ test('移动端深度优化回归：汉堡导航抽屉、宽表移动卡片视�
     dropzoneMod.resolveDropzoneTitle('点击选择文件，或将文件拖拽到此处', '', true),
     /拖拽/,
   );
+});
+
+test('重点单位九大模块精简、三态单选、合并简介、更名指挥资料平台与 P0/P1 修复回归', async () => {
+  // 1. 全仓 index.html 3 处「中台」全部更名为「指挥资料平台」
+  const indexHtml = fs.readFileSync(path.join(adminDir, 'index.html'), 'utf8');
+  assert.doesNotMatch(indexHtml, /中台/);
+  assert.match(indexHtml, /<title>火场智控 · 指挥资料平台<\/title>/);
+  assert.match(indexHtml, /重点单位与危化品指挥资料平台/);
+  assert.match(indexHtml, /<span class="sidebar-tag">指挥资料平台<\/span>/);
+
+  // 2. 三态单选解析与序列化：未核实 / 有 / 无 + 历史纯文本无损回显
+  const sitesModel = await import(pathToFileURL(path.join(adminDir, 'js', 'views', 'sites', 'model.js')).href);
+  const schemaJson = JSON.parse(fs.readFileSync(path.join(adminDir, 'key-site-schema.json'), 'utf8'));
+
+  assert.deepEqual(sitesModel.parseTriStateValue(''), { state: 'unset', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('无'), { state: 'no', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('没有'), { state: 'no', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('有'), { state: 'yes', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('有（500m³，南侧门卫室）'), { state: 'yes', note: '500m³，南侧门卫室' });
+  assert.deepEqual(sitesModel.parseTriStateValue('室外消火栓6具，环形管网'), { state: 'yes', note: '室外消火栓6具，环形管网' });
+
+  assert.equal(sitesModel.formatTriStateValue('unset', '忽略'), '');
+  assert.equal(sitesModel.formatTriStateValue('no', '忽略'), '无');
+  assert.equal(sitesModel.formatTriStateValue('yes', ''), '有');
+  assert.equal(sitesModel.formatTriStateValue('yes', '500m³'), '有（500m³）');
+
+  // 3. 单例自动补标准标题、contact 自动合成 position · contact、语义化可重复标题
+  assert.equal(sitesModel.getTitleMeta('cards', 'tacticalBrief', schemaJson).hidden, true);
+  assert.equal(sitesModel.getTitleMeta('organization', 'contact', schemaJson).hidden, true);
+  assert.equal(sitesModel.getTitleMeta('hazards', 'storageTank', schemaJson).label, '介质与储罐名称');
+  assert.equal(sitesModel.getTitleMeta('hazards', 'warehouseStock', schemaJson).label, '危化品名称');
+
+  const serializedSingleton = sitesModel.serializeModuleEntries('cards', [{
+    kind: 'waterAndFireSystem',
+    title: '',
+    defaultTitle: '供水与固定设施',
+    fields: { fireAlarm: '有', smokeExhaust: '无' },
+    originalSources: [],
+    removed: false,
+  }], schemaJson);
+  assert.equal(serializedSingleton.length, 1);
+  assert.equal(serializedSingleton[0].title, '供水与固定设施');
+
+  const serializedContact = sitesModel.serializeModuleEntries('organization', [{
+    kind: 'contact',
+    title: '',
+    defaultTitle: '实战联系人',
+    fields: { position: '消控员', contact: '张三', phone: '13800138000' },
+    originalSources: [],
+    removed: false,
+  }], schemaJson);
+  assert.equal(serializedContact.length, 1);
+  assert.equal(serializedContact[0].title, '消控员 · 张三');
+
+  // 4. 一键合并历史 siteOverview 到单位简介 summary + sanitizeSiteProfilePayload 透传 summary
+  const mergedSummary = sitesModel.buildSiteOverviewMergeSummary('原有简介', [{
+    fields: {
+      useAndZones: '化工生产与仓储',
+      buildingStructure: '钢混结构',
+      siteArea: '12000㎡',
+      buildingArea: '8500㎡',
+      notes: '东侧为罐区',
+    },
+    removed: false,
+  }]);
+  assert.match(mergedSummary, /原有简介/);
+  assert.match(mergedSummary, /使用性质及功能分区：化工生产与仓储/);
+  assert.match(mergedSummary, /建筑结构：钢混结构/);
+  assert.match(mergedSummary, /占地面积：12000㎡/);
+  assert.match(mergedSummary, /建筑面积：8500㎡/);
+  assert.match(mergedSummary, /补充说明：东侧为罐区/);
+
+  const sanitizedProfile = sitesModel.sanitizeSiteProfilePayload({ name: '示例厂', address: '示例路1号', summary: ' 简介内容 ' });
+  assert.equal(sanitizedProfile.summary, '简介内容');
+
+  // 5. deprecatedFields 仅在需要时由模型返回，maps 默认隐藏 versionLabel
+  assert.ok(sitesModel.getDeprecatedFieldsForRecord(schemaJson, 'hazards', 'storageTank').includes('designPressure'));
+  assert.equal(sitesModel.getFieldsForRecord(schemaJson, 'maps', null).includes('versionLabel'), false);
+  assert.deepEqual(sitesModel.getDeprecatedFieldsForRecord(schemaJson, 'maps', null), ['versionLabel']);
+
+  // 6. P0/P1 管理台静态契约检查：地址必填、列表按钮文案、上传不含 .doc、审计与错误码映射完整
+  const profileJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'profile.js'), 'utf8');
+  assert.match(profileJs, /单位地址不能为空/);
+  assert.match(profileJs, /单位简介/);
+
+  const listJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'list.js'), 'utf8');
+  assert.doesNotMatch(listJs, /维护九大分项/);
+  assert.match(listJs, /编辑实战档案/);
+  assert.match(listJs, /全部类型/);
+
+  const attachmentsJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'attachments.js'), 'utf8');
+  assert.doesNotMatch(attachmentsJs, /\.doc,/);
+
+  const apiMod = await import(pathToFileURL(path.join(adminDir, 'js', 'core', 'api.js')).href);
+  assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_PANO_RATIO_INVALID);
+  assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_FILE_INVALID);
+  assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_PAGE_LIMIT);
+
+  const accessJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'access', 'index.js'), 'utf8');
+  assert.match(accessJs, /key_site_published:/);
+  assert.match(accessJs, /water_source_created:/);
 });

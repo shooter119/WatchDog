@@ -47,6 +47,48 @@ function normalizeSignColor(category = '', explicitColor = '') {
   return '';
 }
 
+const HAZMAT_FIELD_LIMITS = {
+  name_cn: 120,
+  name_en: 200,
+  un_number: 20,
+  cas_number: 40,
+  danger_category: 100,
+  danger_sign_color: 20,
+  protective_level: 500,
+  isolation_distance: 500,
+  flash_point: 500,
+  explosion_limit: 500,
+  vapor_density: 500,
+  danger_summary: 2000,
+  forbidden_agents: 2000,
+  extinguishing_agents: 2000,
+  firefighting_tips: 2000,
+  leak_handling: 2000,
+  first_aid: 2000,
+  appearance: 2000,
+  notes: 2000,
+};
+
+function assertHazmatFieldLengths(fields, aliases = []) {
+  for (const [key, max] of Object.entries(HAZMAT_FIELD_LIMITS)) {
+    const val = fields[key];
+    if (typeof val === 'string' && val.length > max) {
+      const err = new Error(`字段 ${key} 超过最大长度限制（最多 ${max} 字）`);
+      err.status = 400;
+      err.code = 'HAZMAT_FIELD_TOO_LONG';
+      throw err;
+    }
+  }
+  if (Array.isArray(aliases)) {
+    if (aliases.length > 30 || aliases.some(a => typeof a === 'string' && a.length > 80)) {
+      const err = new Error('别名最多 30 个且单个不超过 80 字');
+      err.status = 400;
+      err.code = 'HAZMAT_FIELD_TOO_LONG';
+      throw err;
+    }
+  }
+}
+
 function normalizeHazmatRow(row) {
   if (!row || typeof row !== 'object') return row;
   const copy = { ...row };
@@ -179,11 +221,33 @@ function createHazardousChemicals(store) {
         throw err;
       }
 
-      const id = cleanString(data.id) || crypto.randomUUID();
+      const id = crypto.randomUUID();
       const now = Date.now();
       const aliases = cleanAliases(data.aliases);
       const waterReactivity = normalizeWaterReactivity(data.water_reactivity, data.forbidden_agents);
       const dangerSignColor = normalizeSignColor(data.danger_category, data.danger_sign_color);
+      const cleaned = {
+        name_cn: nameCn,
+        name_en: cleanString(data.name_en),
+        un_number: cleanString(data.un_number),
+        cas_number: cleanString(data.cas_number),
+        danger_category: cleanString(data.danger_category),
+        danger_sign_color: dangerSignColor,
+        danger_summary: cleanString(data.danger_summary),
+        forbidden_agents: cleanString(data.forbidden_agents),
+        extinguishing_agents: cleanString(data.extinguishing_agents),
+        firefighting_tips: cleanString(data.firefighting_tips),
+        protective_level: cleanString(data.protective_level),
+        isolation_distance: cleanString(data.isolation_distance),
+        leak_handling: cleanString(data.leak_handling),
+        first_aid: cleanString(data.first_aid),
+        appearance: cleanString(data.appearance),
+        flash_point: cleanString(data.flash_point),
+        explosion_limit: cleanString(data.explosion_limit),
+        vapor_density: cleanString(data.vapor_density),
+        notes: cleanString(data.notes),
+      };
+      assertHazmatFieldLengths(cleaned, aliases);
       const validActorId = await resolveActorId(actorId);
 
       const sql = `
@@ -206,27 +270,27 @@ function createHazardousChemicals(store) {
 
       const values = [
         id,
-        nameCn,
-        cleanString(data.name_en),
+        cleaned.name_cn,
+        cleaned.name_en,
         aliases,
-        cleanString(data.un_number),
-        cleanString(data.cas_number),
-        cleanString(data.danger_category),
-        dangerSignColor,
+        cleaned.un_number,
+        cleaned.cas_number,
+        cleaned.danger_category,
+        cleaned.danger_sign_color,
         waterReactivity,
-        cleanString(data.danger_summary),
-        cleanString(data.forbidden_agents),
-        cleanString(data.extinguishing_agents),
-        cleanString(data.firefighting_tips),
-        cleanString(data.protective_level),
-        cleanString(data.isolation_distance),
-        cleanString(data.leak_handling),
-        cleanString(data.first_aid),
-        cleanString(data.appearance),
-        cleanString(data.flash_point),
-        cleanString(data.explosion_limit),
-        cleanString(data.vapor_density),
-        cleanString(data.notes),
+        cleaned.danger_summary,
+        cleaned.forbidden_agents,
+        cleaned.extinguishing_agents,
+        cleaned.firefighting_tips,
+        cleaned.protective_level,
+        cleaned.isolation_distance,
+        cleaned.leak_handling,
+        cleaned.first_aid,
+        cleaned.appearance,
+        cleaned.flash_point,
+        cleaned.explosion_limit,
+        cleaned.vapor_density,
+        cleaned.notes,
         validActorId,
         now
       ];
@@ -263,6 +327,29 @@ function createHazardousChemicals(store) {
         ? normalizeSignColor(dangerCategory, data.danger_sign_color)
         : normalizeSignColor(dangerCategory, categoryChanged ? '' : existing.danger_sign_color);
 
+      const cleaned = {
+        name_cn: nameCn,
+        name_en: data.name_en !== undefined ? cleanString(data.name_en) : existing.name_en,
+        un_number: data.un_number !== undefined ? cleanString(data.un_number) : existing.un_number,
+        cas_number: data.cas_number !== undefined ? cleanString(data.cas_number) : existing.cas_number,
+        danger_category: dangerCategory,
+        danger_sign_color: dangerSignColor,
+        danger_summary: data.danger_summary !== undefined ? cleanString(data.danger_summary) : existing.danger_summary,
+        forbidden_agents: forbiddenAgents,
+        extinguishing_agents: data.extinguishing_agents !== undefined ? cleanString(data.extinguishing_agents) : existing.extinguishing_agents,
+        firefighting_tips: data.firefighting_tips !== undefined ? cleanString(data.firefighting_tips) : existing.firefighting_tips,
+        protective_level: data.protective_level !== undefined ? cleanString(data.protective_level) : existing.protective_level,
+        isolation_distance: data.isolation_distance !== undefined ? cleanString(data.isolation_distance) : existing.isolation_distance,
+        leak_handling: data.leak_handling !== undefined ? cleanString(data.leak_handling) : existing.leak_handling,
+        first_aid: data.first_aid !== undefined ? cleanString(data.first_aid) : existing.first_aid,
+        appearance: data.appearance !== undefined ? cleanString(data.appearance) : existing.appearance,
+        flash_point: data.flash_point !== undefined ? cleanString(data.flash_point) : existing.flash_point,
+        explosion_limit: data.explosion_limit !== undefined ? cleanString(data.explosion_limit) : existing.explosion_limit,
+        vapor_density: data.vapor_density !== undefined ? cleanString(data.vapor_density) : existing.vapor_density,
+        notes: data.notes !== undefined ? cleanString(data.notes) : existing.notes,
+      };
+      assertHazmatFieldLengths(cleaned, aliases);
+
       const now = Date.now();
       const validActorId = await resolveActorId(actorId);
       const sql = `
@@ -295,27 +382,27 @@ function createHazardousChemicals(store) {
       `;
 
       const values = [
-        nameCn,
-        data.name_en !== undefined ? cleanString(data.name_en) : existing.name_en,
+        cleaned.name_cn,
+        cleaned.name_en,
         aliases,
-        data.un_number !== undefined ? cleanString(data.un_number) : existing.un_number,
-        data.cas_number !== undefined ? cleanString(data.cas_number) : existing.cas_number,
-        dangerCategory,
-        dangerSignColor,
+        cleaned.un_number,
+        cleaned.cas_number,
+        cleaned.danger_category,
+        cleaned.danger_sign_color,
         waterReactivity,
-        data.danger_summary !== undefined ? cleanString(data.danger_summary) : existing.danger_summary,
-        forbiddenAgents,
-        data.extinguishing_agents !== undefined ? cleanString(data.extinguishing_agents) : existing.extinguishing_agents,
-        data.firefighting_tips !== undefined ? cleanString(data.firefighting_tips) : existing.firefighting_tips,
-        data.protective_level !== undefined ? cleanString(data.protective_level) : existing.protective_level,
-        data.isolation_distance !== undefined ? cleanString(data.isolation_distance) : existing.isolation_distance,
-        data.leak_handling !== undefined ? cleanString(data.leak_handling) : existing.leak_handling,
-        data.first_aid !== undefined ? cleanString(data.first_aid) : existing.first_aid,
-        data.appearance !== undefined ? cleanString(data.appearance) : existing.appearance,
-        data.flash_point !== undefined ? cleanString(data.flash_point) : existing.flash_point,
-        data.explosion_limit !== undefined ? cleanString(data.explosion_limit) : existing.explosion_limit,
-        data.vapor_density !== undefined ? cleanString(data.vapor_density) : existing.vapor_density,
-        data.notes !== undefined ? cleanString(data.notes) : existing.notes,
+        cleaned.danger_summary,
+        cleaned.forbidden_agents,
+        cleaned.extinguishing_agents,
+        cleaned.firefighting_tips,
+        cleaned.protective_level,
+        cleaned.isolation_distance,
+        cleaned.leak_handling,
+        cleaned.first_aid,
+        cleaned.appearance,
+        cleaned.flash_point,
+        cleaned.explosion_limit,
+        cleaned.vapor_density,
+        cleaned.notes,
         validActorId,
         now,
         id

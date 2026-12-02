@@ -9,14 +9,22 @@ import {
   buildDraftSavePayload,
   buildOutlineGroups,
   buildPublishPayload,
+  buildSiteOverviewMergeSummary,
+  composeContactTitle,
   countOutlineSection,
   createPanoramaRecordFromAttachment,
   extractLinkedMapAttachmentIds,
   findUnlinkedReadyPanoramas,
+  formatTriStateValue,
+  getDeprecatedFieldsForRecord,
   getFieldLabel,
   getFieldsForRecord,
+  getTitleMeta,
+  getTriStateNotePlaceholder,
   isKindRepeatable,
+  isTriStateField,
   MODULE_META,
+  parseTriStateValue,
   sanitizeSiteProfilePayload,
   serializeModuleEntries,
 } from './model.js';
@@ -97,8 +105,8 @@ export function renderSiteEditorView({
 
   let allModuleRecords = buildRecordModels(moduleEntries);
 
-  // Ensure singleton kind has a blank editable template if none exists yet
-  if (activeKind && !isKindRepeatable(activeKind, schema)) {
+  function ensureSingletonTemplate() {
+    if (!activeKind || isKindRepeatable(activeKind, schema) || schema?.kinds?.[activeKind]?.legacy) return;
     const exists = allModuleRecords.some((r) => !r.removed && r.kind === activeKind);
     if (!exists) {
       allModuleRecords.push({
@@ -118,6 +126,8 @@ export function renderSiteEditorView({
     }
   }
 
+  ensureSingletonTemplate();
+
   let isDirty = Boolean(dirty);
 
   function setLocalDirty(nextDirty) {
@@ -127,14 +137,14 @@ export function renderSiteEditorView({
 
   function getEffectiveMapsEntries() {
     if (activeModule === 'maps') {
-      return serializeModuleEntries('maps', allModuleRecords);
+      return serializeModuleEntries('maps', allModuleRecords, schema);
     }
     return Array.isArray(content.maps) ? content.maps : [];
   }
 
   function markDirtyAndPersist() {
     setLocalDirty(true);
-    saveLocalDraft(site.id, activeModule, draft.revision, serializeModuleEntries(activeModule, allModuleRecords));
+    saveLocalDraft(site.id, activeModule, draft.revision, serializeModuleEntries(activeModule, allModuleRecords, schema));
     updateStickyStatus();
     if (activeModule === 'maps') {
       attachmentsPanel?.refresh();
@@ -207,6 +217,9 @@ export function renderSiteEditorView({
         { className: 'site-detail-meta' },
         [site.address || '未填写地址', site.district, site.site_type].filter(Boolean).join(' · '),
       ),
+      site.summary
+        ? el('p', { className: 'site-detail-summary', title: site.summary }, `简介：${site.summary}`)
+        : null,
     ),
     el(
       'div',
@@ -261,6 +274,7 @@ export function renderSiteEditorView({
           className: 'btn btn-primary btn-xs',
           onClick: () => {
             allModuleRecords = buildRecordModels(localDraft.records);
+            ensureSingletonTemplate();
             recoveryBanner.remove();
             renderRecordsArea();
             setLocalDirty(true);
@@ -407,65 +421,180 @@ export function renderSiteEditorView({
     );
   }
 
-  function renderRecordCard(rec, index) {
-    const fieldKeys = getFieldsForRecord(schema, activeModule, rec.kind);
-    const isRepeatable = !rec.kind || isKindRepeatable(rec.kind, schema) || Boolean(schema?.kinds?.[rec.kind]?.legacy);
-    const summaryTitleEl = el('strong', null, rec.title || `${activeOutline.label} #${index + 1}`);
+  const LONG_TEXT_FIELDS = new Set([
+    'notes',
+    'processFlow',
+    'specialWarnings',
+    'useAndZones',
+    'response',
+    'fatalHazards',
+    'vulnerableGroups',
+    'fixedFireFacilities',
+    'extinguishingAgents',
+    'fixedSystems',
+  ]);
 
-    const titleInput = el('input', {
+  function renderTriStateField(rec, fk, label) {
+    const parsed = parseTriStateValue(rec.fields[fk]);
+    let currentState = parsed.state;
+    let currentNote = parsed.note;
+
+    const noteInput = el('input', {
       type: 'text',
-      className: 'field-control',
-      maxLength: 160,
-      value: rec.title,
-      placeholder: rec.kind ? `填写${activeOutline.label}名称或标题` : '填写条目标题',
+      className: 'field-control tri-state-note',
+      maxLength: 5000,
+      value: currentNote,
+      placeholder: getTriStateNotePlaceholder(fk, schema),
+      hidden: currentState !== 'yes',
       onInput: () => {
-        rec.title = titleInput.value;
+        currentNote = noteInput.value;
+        rec.fields[fk] = formatTriStateValue(currentState, currentNote);
         rec.isBlankTemplate = false;
-        summaryTitleEl.textContent = rec.title.trim() || `${activeOutline.label} #${index + 1}`;
         markDirtyAndPersist();
       },
     });
 
-    const fieldNodes = fieldKeys.map((fk) => {
-      const label = getFieldLabel(schema, fk);
-      const isLong = [
-        'notes', 'processFlow', 'specialWarnings', 'useAndZones', 'responsibilities', 'response',
-        'risk', 'fixedFireFacilities', 'extinguishingAgents', 'fatalHazards', 'extinguishingTaboo',
-        'powerShutoff', 'gasAndValveShutoff', 'mainEntrance', 'vehicleLimits', 'aerialOperationSide',
-        'siameseConnections', 'firePool', 'fixedSystems', 'onsiteAgents', 'escapeRoutes',
-        'coolingAndFoam', 'dikeAndDrain', 'containment', 'undergroundFloors', 'fireElevators',
-        'vulnerableGroups', 'evacuationExits', 'loadBearingStructure', 'fireCompartment',
-        'attackRoute', 'protectionRequirements', 'municipalHydrants', 'onsiteHydrants', 'naturalWater',
-      ].includes(fk);
-      const ctrl = isLong
-        ? el('textarea', {
-          className: 'textarea-control',
-          value: rec.fields[fk] || '',
-          placeholder: `填写${label}（未知请留空）`,
-          onInput: () => {
-            rec.fields[fk] = ctrl.value;
+    const options = [
+      { key: 'unset', text: '未核实', tone: 'is-unset' },
+      { key: 'yes', text: '有', tone: 'is-yes' },
+      { key: 'no', text: '无', tone: 'is-no' },
+    ];
+
+    const buttons = [];
+    const syncUi = () => {
+      for (const item of buttons) {
+        const active = item.key === currentState;
+        item.btn.classList.toggle('is-active', active);
+        item.btn.setAttribute('aria-checked', active ? 'true' : 'false');
+      }
+      noteInput.hidden = currentState !== 'yes';
+    };
+
+    const group = el(
+      'div',
+      { className: 'tri-state-group', role: 'radiogroup', 'aria-label': label },
+      ...options.map((opt) => {
+        const btn = el('button', {
+          type: 'button',
+          role: 'radio',
+          className: `tri-state-btn ${opt.tone}`,
+          'aria-checked': opt.key === currentState ? 'true' : 'false',
+          onClick: () => {
+            currentState = opt.key;
+            rec.fields[fk] = formatTriStateValue(currentState, currentNote);
             rec.isBlankTemplate = false;
+            syncUi();
             markDirtyAndPersist();
           },
-        })
-        : el('input', {
-          type: 'text',
-          className: 'field-control',
-          value: rec.fields[fk] || '',
-          placeholder: `填写${label}`,
-          onInput: () => {
-            rec.fields[fk] = ctrl.value;
-            rec.isBlankTemplate = false;
-            markDirtyAndPersist();
-          },
-        });
-      return el(
+        }, opt.text);
+        buttons.push({ key: opt.key, btn });
+        return btn;
+      }),
+    );
+
+    syncUi();
+
+    return el(
+      'div',
+      { className: 'form-field tri-state-field' },
+      el('label', { className: 'form-label' }, label),
+      group,
+      noteInput,
+    );
+  }
+
+  function renderStandardField(rec, fk, onContactTitleSync = null) {
+    const label = getFieldLabel(schema, fk);
+    if (isTriStateField(fk, schema)) {
+      return renderTriStateField(rec, fk, label);
+    }
+    const isLong = LONG_TEXT_FIELDS.has(fk);
+    const handleInput = (val) => {
+      rec.fields[fk] = val;
+      rec.isBlankTemplate = false;
+      if (rec.kind === 'contact' && (fk === 'position' || fk === 'contact' || fk === 'phone')) {
+        onContactTitleSync?.();
+      }
+      markDirtyAndPersist();
+    };
+    const ctrl = isLong
+      ? el('textarea', {
+        className: 'textarea-control',
+        maxLength: 5000,
+        value: rec.fields[fk] || '',
+        placeholder: `填写${label}（未知请留空）`,
+        onInput: () => handleInput(ctrl.value),
+      })
+      : el('input', {
+        type: 'text',
+        className: 'field-control',
+        maxLength: 5000,
+        value: rec.fields[fk] || '',
+        placeholder: `填写${label}`,
+        onInput: () => handleInput(ctrl.value),
+      });
+    return el(
+      'div',
+      { className: `form-field${isLong ? ' form-span-full' : ''}` },
+      el('label', { className: 'form-label' }, label),
+      ctrl,
+    );
+  }
+
+  function renderRecordCard(rec, index) {
+    const fieldKeys = getFieldsForRecord(schema, activeModule, rec.kind);
+    const deprecatedKeys = getDeprecatedFieldsForRecord(schema, activeModule, rec.kind)
+      .filter((fk) => String(rec.fields?.[fk] || '').trim().length > 0);
+    const isLegacyKind = Boolean(rec.kind && schema?.kinds?.[rec.kind]?.legacy);
+    const isSingleton = Boolean(rec.kind && !isKindRepeatable(rec.kind, schema) && !isLegacyKind);
+    const isRepeatable = !rec.kind || isKindRepeatable(rec.kind, schema) || isLegacyKind;
+    const titleMeta = getTitleMeta(activeModule, rec.kind, schema);
+
+    const resolveHeadingText = () => {
+      if (rec.kind === 'contact') {
+        return composeContactTitle(rec.fields, `${activeOutline.label} #${index + 1}`);
+      }
+      return rec.title.trim() || `${activeOutline.label} #${index + 1}`;
+    };
+
+    const summaryTitleEl = el('strong', null, resolveHeadingText());
+    const syncContactTitle = () => {
+      summaryTitleEl.textContent = resolveHeadingText();
+    };
+
+    let titleFieldNode = null;
+    if (!titleMeta.hidden) {
+      const titleInput = el('input', {
+        type: 'text',
+        className: 'field-control',
+        maxLength: 200,
+        value: rec.title,
+        placeholder: titleMeta.placeholder || '填写条目标题',
+        onInput: () => {
+          rec.title = titleInput.value;
+          rec.isBlankTemplate = false;
+          summaryTitleEl.textContent = resolveHeadingText();
+          markDirtyAndPersist();
+        },
+      });
+      titleFieldNode = el(
         'div',
-        { className: `form-field${isLong ? ' form-span-full' : ''}` },
-        el('label', { className: 'form-label' }, label),
-        ctrl,
+        { className: 'form-field' },
+        el('label', { className: 'form-label' }, titleMeta.label || '条目标题'),
+        titleInput,
       );
-    });
+    }
+
+    const fieldNodes = fieldKeys.map((fk) => renderStandardField(rec, fk, syncContactTitle));
+
+    const deprecatedBox = deprecatedKeys.length
+      ? el(
+        'details',
+        { className: 'legacy-fields-box' },
+        el('summary', null, `历史兼容字段（${deprecatedKeys.length} 项，已精简，可保留或清空）`),
+        el('div', { className: 'form-grid-2 legacy-fields-grid' }, ...deprecatedKeys.map((fk) => renderStandardField(rec, fk))),
+      )
+      : null;
 
     // CRITICAL P0-2 FIX: Always show body textarea for plans, and whenever body is non-empty on other modules
     const showBody = activeModule === 'plans' || Boolean(rec.body);
@@ -504,7 +633,7 @@ export function renderSiteEditorView({
           if (hasData) {
             const ok = await confirmDialog({
               title: '移除此条目',
-              message: `确认移除「${rec.title.trim() || activeOutline.label}」吗？保存草稿后生效。`,
+              message: `确认移除「${resolveHeadingText()}」吗？保存草稿后生效。`,
               confirmText: '确认移除',
               danger: true,
             });
@@ -520,11 +649,16 @@ export function renderSiteEditorView({
     const cardBody = el(
       'div',
       { className: 'record-card-body' },
-      el('div', { className: 'form-field' }, el('label', { className: 'form-label' }, '条目标题'), titleInput),
+      titleFieldNode,
       fieldNodes.length ? el('div', { className: 'form-grid-2' }, ...fieldNodes) : null,
       bodyField,
       activeModule === 'maps' ? renderMapSourceSelector(rec) : null,
+      deprecatedBox,
     );
+
+    if (isSingleton) {
+      return el('div', { className: 'record-card record-card-flat' }, cardBody);
+    }
 
     return el(
       'details',
@@ -597,6 +731,52 @@ export function renderSiteEditorView({
       ? '为每个平面图或 360° 全景分组创建一条记录并关联已就绪素材。'
       : '可直接填写应急预案文本，或在上方上传 PDF/Word 预案原件。');
 
+  const legacyMergeBanner = activeKind === 'siteOverview' && getVisibleRecords().length > 0
+    ? el(
+      'div',
+      { className: 'inline-alert inline-alert-info legacy-merge-banner' },
+      el('span', null, '「单位基本情况」为历史分项，现已与顶部「基础档案 · 单位简介」合并。可一键将概况内容并入单位简介并清理此旧分项。'),
+      createAsyncButton('一键合并到单位简介并清理旧分项', 'btn btn-primary btn-xs', async () => {
+        const overviewRecords = getVisibleRecords();
+        const mergedSummary = buildSiteOverviewMergeSummary(site.summary, overviewRecords);
+        const ok = await confirmDialog({
+          title: '合并到单位简介并清理旧分项',
+          message: mergedSummary
+            ? `合并后的「单位简介」预览：\n\n${mergedSummary}\n\n确认保存到单位基础档案，并清理历史「单位基本情况」分项吗？`
+            : '当前旧分项无有效概况文字，确认直接清理历史「单位基本情况」分项吗？',
+          confirmText: '确认合并并清理',
+        });
+        if (!ok) return;
+        try {
+          if (mergedSummary !== String(site.summary || '').trim()) {
+            await apiRequest(`/key-sites/${encodePath(site.id)}`, {
+              method: 'PUT',
+              body: sanitizeSiteProfilePayload(site, { summary: mergedSummary }),
+            });
+          }
+          for (const rec of overviewRecords) rec.removed = true;
+          const payload = buildDraftSavePayload({
+            currentContent: content,
+            activeModule,
+            records: allModuleRecords,
+            revision: draft.revision,
+            schema,
+          });
+          await apiRequest(`/key-sites/${encodePath(site.id)}/draft`, {
+            method: 'PUT',
+            body: payload,
+          });
+          clearLocalDraft(site.id, activeModule);
+          setLocalDirty(false);
+          toast.success('已合并至「单位简介」并清理旧分项，请按需点击「发布到 App」');
+          await onReloadSite(site.id, 'kind:tacticalBrief');
+        } catch (err) {
+          toast.error(err?.message || '合并清理失败');
+        }
+      }),
+    )
+    : null;
+
   const sectionCard = el(
     'section',
     { className: 'editor-section-card' },
@@ -606,6 +786,7 @@ export function renderSiteEditorView({
       el('div', null, el('h3', null, activeOutline.label), sectionHelp ? el('p', { className: 'editor-section-help' }, sectionHelp) : null),
       addBtn,
     ),
+    legacyMergeBanner,
     recordsContainer,
   );
 
@@ -626,6 +807,7 @@ export function renderSiteEditorView({
       activeModule,
       records: allModuleRecords,
       revision: draft.revision,
+      schema,
     });
     const { data } = await apiRequest(`/key-sites/${encodePath(site.id)}/draft`, {
       method: 'PUT',
@@ -747,6 +929,7 @@ export function renderSiteEditorView({
       if (choice !== 'publish') return;
     }
 
+    const prevRevision = draft.revision;
     let targetRevision = draft.revision;
     if (isDirty) {
       const saveFirst = await confirmDialog({
@@ -783,7 +966,7 @@ export function renderSiteEditorView({
       await onReloadSite(site.id, activeOutline.id);
     } catch (err) {
       toast.error(err?.message || '发布失败，请检查各分项关联附件与内容');
-      if (targetRevision !== draft.revision) {
+      if (targetRevision !== prevRevision) {
         await onReloadSite(site.id, activeOutline.id);
       }
     }

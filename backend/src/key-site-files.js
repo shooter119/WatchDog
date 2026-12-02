@@ -68,14 +68,14 @@ function createKeySiteFiles(store, sites, auth, { root = path.resolve(process.en
     const maxPixels = panorama ? caps.panoPixels : caps.pixels;
     if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > maxBytes) throw error('文件超过上传大小限制', 'KEY_SITE_UPLOAD_TOO_LARGE', 413);
     const ext = path.extname(filename).toLowerCase();
-    if (panorama && (module !== 'maps' || !['.png', '.jpg', '.jpeg'].includes(ext))) {
-      throw error('全景图仅支持在地图与全景模块上传JPG或PNG图片', 'KEY_SITE_PANO_INVALID', 415);
+    if (panorama && (module !== 'maps' || !['.png', '.jpg', '.jpeg', '.webp'].includes(ext))) {
+      throw error('全景图仅支持在地图与全景模块上传JPG、PNG或WebP图片', 'KEY_SITE_PANO_INVALID', 415);
     }
-    if (['.png', '.jpg', '.jpeg'].includes(ext)) {
+    if (['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
       let metadata;
       try { metadata = await sharp(buffer, { limitInputPixels: maxPixels }).metadata(); }
       catch (_) { throw error('图片无效或像素超过限制'); }
-      if (!['jpeg', 'png'].includes(metadata.format) || metadata.width * metadata.height > maxPixels
+      if (!['jpeg', 'png', 'webp'].includes(metadata.format) || metadata.width * metadata.height > maxPixels
         || metadata.width > caps.dimension || metadata.height > caps.dimension || (metadata.pages || 1) !== 1) throw error('图片像素或帧数超过限制');
       if (panorama) {
         const swapped = metadata.orientation >= 5 && metadata.orientation <= 8;
@@ -85,14 +85,16 @@ function createKeySiteFiles(store, sites, auth, { root = path.resolve(process.en
           throw error('全景图须为 2:1 等距圆柱投影（equirectangular）比例', 'KEY_SITE_PANO_RATIO_INVALID', 415);
         }
       }
-      return { mime: metadata.format === 'png' ? 'image/png' : 'image/jpeg', ext: metadata.format === 'png' ? '.png' : '.jpg' };
+      const mimeMap = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
+      const extMap = { png: '.png', jpeg: '.jpg', webp: '.webp' };
+      return { mime: mimeMap[metadata.format], ext: extMap[metadata.format] };
     }
     if (ext === '.pdf' && buffer.subarray(0, 5).toString() === '%PDF-') return { mime: 'application/pdf', ext };
     if (ext === '.docx' && buffer[0] === 80 && buffer[1] === 75) {
       await inspectDocx(buffer);
       return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext };
     }
-    throw error('仅支持PDF、DOCX、JPG、PNG，不支持旧版DOC或可执行附件');
+    throw error('仅支持PDF、DOCX、JPG、PNG、WebP，不支持旧版DOC或可执行附件');
   }
   async function upload(memberId, siteId, module, file, options = {}) {
     await sites.maintain(memberId, siteId);

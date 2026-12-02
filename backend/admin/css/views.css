@@ -1281,6 +1281,135 @@
     }
   }
 
+  /* Site detail summary preview, flat singleton cards, tri-state radio & legacy fields */
+  .site-detail-summary {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    max-width: 72ch;
+  }
+
+  .record-card-flat {
+    border: none;
+    background: transparent;
+    padding: 0;
+  }
+
+  .record-card-flat > .record-card-body {
+    padding: 0;
+    border-top: none;
+  }
+
+  .tri-state-field {
+    min-width: 0;
+  }
+
+  .tri-state-group {
+    display: inline-grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    padding: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    gap: 3px;
+  }
+
+  .tri-state-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: calc(var(--radius-sm) - 2px);
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    white-space: nowrap;
+  }
+
+  .tri-state-btn:hover {
+    color: var(--text-primary);
+    background: var(--surface);
+  }
+
+  .tri-state-btn.is-active.is-unset {
+    background: var(--surface);
+    color: var(--text-primary);
+    border-color: var(--border);
+  }
+
+  .tri-state-btn.is-active.is-yes {
+    background: var(--safe-bg, #ecfdf5);
+    color: var(--safe-text, #047857);
+    border-color: var(--safe-border, #a7f3d0);
+  }
+
+  .tri-state-btn.is-active.is-no {
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-color: var(--border-strong, var(--border));
+  }
+
+  .tri-state-note {
+    margin-top: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .legacy-fields-box {
+    margin-top: 8px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    background: var(--surface-muted);
+  }
+
+  .legacy-fields-box > summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    user-select: none;
+  }
+
+  .legacy-fields-grid {
+    margin-top: 10px;
+  }
+
+  .legacy-merge-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  @media (max-width: 640px) {
+    .tri-state-btn {
+      min-height: 40px;
+      font-size: 14px;
+    }
+
+    .tri-state-note {
+      font-size: 16px;
+      min-height: 40px;
+    }
+
+    .legacy-merge-banner {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+
   /* Disable hover-only risk popover on touch devices; row tap opens full drawer */
   @media (hover: none) {
     .hazmat-risk-popover {

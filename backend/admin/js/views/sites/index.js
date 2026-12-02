@@ -90,6 +90,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
 
     renderSitesListView({
       root,
+      schema,
       query,
       sites: [],
       hasMore: false,
@@ -122,6 +123,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
       limit = Number(data.limit) || 20;
       renderSitesListView({
         root,
+        schema,
         query,
         sites: data.sites || [],
         hasMore: Boolean(data.hasMore),
@@ -153,6 +155,7 @@ export function createSitesView({ getMember, onDirtyChange }) {
       if (err?.name === 'AbortError' || seq !== navSeq) return;
       renderSitesListView({
         root,
+        schema,
         query,
         sites: [],
         hasMore: false,

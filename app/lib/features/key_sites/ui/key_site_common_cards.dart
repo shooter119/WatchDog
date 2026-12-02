@@ -301,7 +301,8 @@ class KeySiteCommonCards {
         '固定灭火与排烟系统',
         _pick(entry, const [
           'fixedSystems', 'pumpParams', 'firePumps', 'fireAlarm',
-          'highPressureSystem', 'sprinklerSystem', 'emergencyBroadcast',
+          'highPressureSystem', 'sprinklerSystem', 'smokeExhaust',
+          'gasExtinguishing', 'emergencyBroadcast',
         ]),
       ),
       MapEntry(
@@ -397,6 +398,82 @@ class KeySiteCommonCards {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 单位简介展示块（默认最多 3 行，超出时支持展开/收起）。
+class KeySiteSummaryBlock extends StatefulWidget {
+  const KeySiteSummaryBlock({super.key, required this.summary});
+
+  final String summary;
+
+  @override
+  State<KeySiteSummaryBlock> createState() => _KeySiteSummaryBlockState();
+}
+
+class _KeySiteSummaryBlockState extends State<KeySiteSummaryBlock> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ds = context.ds;
+    final colors = ds.colors;
+    final typo = ds.typography;
+    final textStyle = typo.body.copyWith(color: colors.textSecondary);
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.summary, style: textStyle),
+          maxLines: 3,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final exceedsThreeLines = painter.didExceedMaxLines;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const SizedBox(height: DsSpacing.md),
+            Divider(height: 1, color: colors.border),
+            const SizedBox(height: DsSpacing.sm),
+            Text(
+              '单位简介',
+              style: typo.caption.copyWith(
+                color: colors.textTertiary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: DsSpacing.xs),
+            Text(
+              widget.summary,
+              maxLines: _expanded ? null : 3,
+              overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+              style: textStyle,
+            ),
+            if (exceedsThreeLines)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(DsSizes.touchTarget, DsSizes.touchTarget),
+                    padding: const EdgeInsets.symmetric(horizontal: DsSpacing.sm),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  child: Text(
+                    _expanded ? '收起' : '展开全部',
+                    style: typo.caption.copyWith(
+                      color: colors.brandText,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

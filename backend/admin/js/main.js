@@ -129,7 +129,7 @@ async function bootstrap() {
       if (dirtyIndicator) dirtyIndicator.hidden = !isDirty;
     },
   });
-  const hazmatsView = createHazmatsView();
+  const hazmatsView = createHazmatsView({ getMember: session.getMember });
   const waterSourcesView = createWaterSourcesView({ getMember: session.getMember });
   const accessView = createAccessView();
 

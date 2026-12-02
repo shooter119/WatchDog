@@ -40,9 +40,10 @@ export function renderSiteProfileView({
     id: `${uid}-addr`,
     type: 'text',
     className: 'field-control',
+    required: true,
     maxLength: 500,
     value: site?.address || '',
-    placeholder: '详细地址（最多 500 字）',
+    placeholder: '详细地址（必填，最多 500 字）',
     onInput: onMarkDirty,
   });
   const districtInput = el('input', {
@@ -52,6 +53,15 @@ export function renderSiteProfileView({
     maxLength: 120,
     value: site?.district || '',
     placeholder: '所属行政区或辖区（最多 120 字）',
+    onInput: onMarkDirty,
+  });
+  const summaryInput = el('textarea', {
+    id: `${uid}-summary`,
+    className: 'textarea-control',
+    style: { minHeight: '96px' },
+    maxLength: 2000,
+    value: site?.summary || '',
+    placeholder: '概述单位主营业务、厂区布局及整体情况（选填，最多 2000 字）',
     onInput: onMarkDirty,
   });
   const templates = getSiteTemplates(schema);
@@ -166,6 +176,13 @@ export function renderSiteProfileView({
           nameInput.focus();
           return;
         }
+        const trimmedAddress = addressInput.value.trim();
+        if (!trimmedAddress) {
+          errorBox.textContent = '单位地址不能为空';
+          errorBox.hidden = false;
+          addressInput.focus();
+          return;
+        }
         errorBox.hidden = true;
         submitBtn.disabled = true;
         submitBtn.setAttribute('aria-busy', 'true');
@@ -173,9 +190,10 @@ export function renderSiteProfileView({
         const payload = sanitizeSiteProfilePayload(site, {
           name: trimmedName,
           short_name: shortNameInput.value.trim(),
-          address: addressInput.value.trim(),
+          address: trimmedAddress,
           district: districtInput.value.trim(),
           site_type: typeSelect.value.trim(),
+          summary: summaryInput.value.trim(),
           owner_unit_id: unitSelect ? unitSelect.value : (site?.owner_unit_id || member?.unit_id),
         });
 
@@ -213,11 +231,12 @@ export function renderSiteProfileView({
       el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-name` }, '单位全称', el('span', { className: 'req' }, '*')), nameInput),
       el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-short` }, '单位简称'), shortNameInput),
       el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-type` }, '单位类型', el('span', { className: 'req' }, '*')), typeSelect, typeHint),
-      el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-addr` }, '单位地址'), addressInput),
+      el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-addr` }, '单位地址', el('span', { className: 'req' }, '*')), addressInput),
       el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-district` }, '行政区划 / 辖区'), districtInput),
       unitSelect
         ? el('div', { className: 'form-field' }, el('label', { className: 'form-label', for: `${uid}-unit` }, '归属消防单位'), unitSelect)
         : null,
+      el('div', { className: 'form-field form-span-full' }, el('label', { className: 'form-label', for: `${uid}-summary` }, '单位简介（选填）'), summaryInput),
     ),
     dupBox,
     el(

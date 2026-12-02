@@ -78,8 +78,18 @@ function createHazmatAdminRouter(hazmats, auth = null) {
     res.json({ item });
   }));
 
+  const requirePlatformAdmin = (req, res, next) => {
+    if (req.admin?.admin_role !== 'platform_admin') {
+      return res.status(403).json({
+        code: 'ADMIN_FORBIDDEN',
+        error: '只有平台管理员可维护危化品速查库',
+      });
+    }
+    next();
+  };
+
   // 手工录入新增
-  router.post('/', wrap(async (req, res) => {
+  router.post('/', requirePlatformAdmin, wrap(async (req, res) => {
     const actorId = req.admin?.id || null;
     const item = await hazmats.create(req.body || {}, actorId);
     await recordAudit(actorId, 'hazmat_created', item.id);
@@ -93,11 +103,11 @@ function createHazmatAdminRouter(hazmats, auth = null) {
     await recordAudit(actorId, 'hazmat_updated', item.id);
     res.json({ item });
   });
-  router.put('/:id', updateHandler);
-  router.patch('/:id', updateHandler);
+  router.put('/:id', requirePlatformAdmin, updateHandler);
+  router.patch('/:id', requirePlatformAdmin, updateHandler);
 
   // 删除 (软删除)
-  router.delete('/:id', wrap(async (req, res) => {
+  router.delete('/:id', requirePlatformAdmin, wrap(async (req, res) => {
     const actorId = req.admin?.id || null;
     const result = await hazmats.remove(req.params.id, actorId);
     await recordAudit(actorId, 'hazmat_deleted', req.params.id);
@@ -105,7 +115,7 @@ function createHazmatAdminRouter(hazmats, auth = null) {
   }));
 
   // 批量导入
-  router.post('/import', handleUpload, wrap(async (req, res) => {
+  router.post('/import', requirePlatformAdmin, handleUpload, wrap(async (req, res) => {
     if (!req.file || !req.file.buffer) {
       return res.status(400).json({ code: 'FILE_REQUIRED', error: '请上传有效的 Excel 或 CSV 文件' });
     }
@@ -122,6 +132,10 @@ function createHazmatAdminRouter(hazmats, auth = null) {
 
 function createHazmatAppRouter(hazmats, options = {}) {
   const router = express.Router();
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
   const rateLimiter = options.rateLimiter || new MinuteRateLimiter({ maxEntries: 10000 });
   const rateLimitPerMin = Number.isFinite(Number(options.rateLimitPerMin))
     ? Math.max(1, Math.floor(Number(options.rateLimitPerMin)))

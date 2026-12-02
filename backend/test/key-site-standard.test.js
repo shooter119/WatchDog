@@ -74,4 +74,41 @@ test('4+1 单位类型模板均指向有效标准分项，且所有 displayLabel
   for (const key of Object.keys(shape.SCHEMA.displayLabels || {})) {
     assert.ok(Object.hasOwn(shape.SCHEMA.fieldLabels, key), `displayLabels 包含未知字段 ${key}`);
   }
+  for (const key of Object.keys(shape.SCHEMA.triStateFields || {})) {
+    assert.ok(Object.hasOwn(shape.SCHEMA.fieldLabels, key), `triStateFields 包含未知字段 ${key}`);
+  }
+});
+
+test('deprecatedFields 零破坏放行历史档案数据且 profile 支持 summary 校验', () => {
+  const data = shape.emptyContent();
+  data.cards.push(
+    entry('waterAndFireSystem', {
+      fireAlarm: '有',
+      smokeExhaust: '有（屋顶机械排烟）',
+      gasExtinguishing: '无',
+      fixedSystems: '历史合并固定设施说明',
+      pumpParams: '20L/s 0.8MPa',
+      escapeRoutes: '历史避险区',
+    }),
+    entry('productionUnit', { location: '北侧', coolingAndFoam: '有', operatingParams: '120℃', fixedFireFacilities: '喷淋' }),
+    entry('occupantProfile', { nightLockStatus: '无', staffOverview: '白班100人' }),
+    entry('keyHazardArea', { location: 'B1', powerShutoff: '配电室' }),
+    entry('generalProfile', { useAndZones: '机房', buildingStructure: '框架结构' }),
+  );
+  data.hazards.push(
+    entry('storageTank', { tankNumber: 'T-01', designVolume: '50', designPressure: '0.6', diameterAndHeight: '3m×6m', composition: '乙醇' }),
+    entry('warehouseStock', { warehouseName: '甲类库', packageCapacity: '200L/桶', buildingStructure: '单层砖混' }),
+    entry('storageLogistics', { warehouseName: '物流库', fixedFireFacilities: '喷淋' }),
+  );
+  data.organization.push(entry('contact', { position: '消控员', contact: '张三', parent: '安保部', notes: '历史备注' }));
+  const normalized = shape.content(data);
+  assert.equal(normalized.cards[0].fields.smokeExhaust, '有（屋顶机械排烟）');
+  assert.equal(normalized.cards[0].fields.fixedSystems, '历史合并固定设施说明');
+  assert.equal(normalized.hazards[0].fields.designPressure, '0.6');
+  assert.equal(normalized.hazards[1].fields.packageCapacity, '200L/桶');
+  assert.equal(normalized.organization[0].fields.parent, '安保部');
+
+  const prof = shape.profile({ name: '测试单位', address: '示例路1号', summary: '主营化工存储与配送' });
+  assert.equal(prof.summary, '主营化工存储与配送');
+  assert.throws(() => shape.profile({ name: '测试单位', address: '示例路1号', summary: 'a'.repeat(2001) }), { code: 'KEY_SITE_INVALID' });
 });
