@@ -20,7 +20,7 @@ await check('website_and_ota_preserved', async () => {});
 await check('backend_health', async () => { const response = await request(apiOrigin, '/api/health'); assert.equal(response.status, 200); assert.match(response.headers.get('content-type'), /json/); });
 await check('admin_shell_and_security_headers', async () => {
   const response = await request(origin, '/admin/'); assert.equal(response.status, 200);
-  assert.match(await response.text(), /火场智控 · 资料管理/);
+  assert.match(await response.text(), /火场智控 · 指挥资料平台/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(response.headers.get('content-security-policy'), /connect-src 'self' blob:/);
   assert.match(response.headers.get('cache-control'), /no-store/);
