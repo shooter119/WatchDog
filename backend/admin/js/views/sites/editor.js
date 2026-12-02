@@ -442,7 +442,7 @@ export function renderSiteEditorView({
     const noteInput = el('input', {
       type: 'text',
       className: 'field-control tri-state-note',
-      maxLength: 5000,
+      maxLength: 4997,
       value: currentNote,
       placeholder: getTriStateNotePlaceholder(fk, schema),
       hidden: currentState !== 'yes',
@@ -480,6 +480,7 @@ export function renderSiteEditorView({
           className: `tri-state-btn ${opt.tone}`,
           'aria-checked': opt.key === currentState ? 'true' : 'false',
           onClick: () => {
+            if (currentState === opt.key) return;
             currentState = opt.key;
             rec.fields[fk] = formatTriStateValue(currentState, currentNote);
             rec.isBlankTemplate = false;
@@ -747,18 +748,30 @@ export function renderSiteEditorView({
           confirmText: '确认合并并清理',
         });
         if (!ok) return;
+        let profileUpdated = false;
         try {
           if (mergedSummary !== String(site.summary || '').trim()) {
-            await apiRequest(`/key-sites/${encodePath(site.id)}`, {
+            const { data: profileRes } = await apiRequest(`/key-sites/${encodePath(site.id)}`, {
               method: 'PUT',
               body: sanitizeSiteProfilePayload(site, { summary: mergedSummary }),
             });
+            const updatedSite = profileRes?.site || profileRes;
+            site.summary = updatedSite?.summary ?? mergedSummary;
+            if (updatedSite?.revision !== undefined) {
+              site.revision = updatedSite.revision;
+            } else if (typeof site.revision === 'number') {
+              site.revision += 1;
+            }
+            profileUpdated = true;
           }
-          for (const rec of overviewRecords) rec.removed = true;
+          const overviewSet = new Set(overviewRecords);
+          const nextRecords = allModuleRecords.map((rec) => (
+            overviewSet.has(rec) ? { ...rec, removed: true } : rec
+          ));
           const payload = buildDraftSavePayload({
             currentContent: content,
             activeModule,
-            records: allModuleRecords,
+            records: nextRecords,
             revision: draft.revision,
             schema,
           });
@@ -766,12 +779,16 @@ export function renderSiteEditorView({
             method: 'PUT',
             body: payload,
           });
+          for (const rec of overviewRecords) rec.removed = true;
           clearLocalDraft(site.id, activeModule);
           setLocalDirty(false);
           toast.success('已合并至「单位简介」并清理旧分项，请按需点击「发布到 App」');
           await onReloadSite(site.id, 'kind:tacticalBrief');
         } catch (err) {
           toast.error(err?.message || '合并清理失败');
+          if (profileUpdated) {
+            await onReloadSite(site.id, activeOutline.id);
+          }
         }
       }),
     )

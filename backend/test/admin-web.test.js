@@ -767,6 +767,9 @@ test('重点单位九大模块精简、三态单选、合并简介、更名指�
   assert.deepEqual(sitesModel.parseTriStateValue(''), { state: 'unset', note: '' });
   assert.deepEqual(sitesModel.parseTriStateValue('无'), { state: 'no', note: '' });
   assert.deepEqual(sitesModel.parseTriStateValue('没有'), { state: 'no', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('无（待建）'), { state: 'no', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('没有（尚未安装）'), { state: 'no', note: '' });
+  assert.deepEqual(sitesModel.parseTriStateValue('暂无：未配备'), { state: 'no', note: '' });
   assert.deepEqual(sitesModel.parseTriStateValue('有'), { state: 'yes', note: '' });
   assert.deepEqual(sitesModel.parseTriStateValue('有（500m³，南侧门卫室）'), { state: 'yes', note: '500m³，南侧门卫室' });
   assert.deepEqual(sitesModel.parseTriStateValue('室外消火栓6具，环形管网'), { state: 'yes', note: '室外消火栓6具，环形管网' });
@@ -775,6 +778,7 @@ test('重点单位九大模块精简、三态单选、合并简介、更名指�
   assert.equal(sitesModel.formatTriStateValue('no', '忽略'), '无');
   assert.equal(sitesModel.formatTriStateValue('yes', ''), '有');
   assert.equal(sitesModel.formatTriStateValue('yes', '500m³'), '有（500m³）');
+  assert.equal(sitesModel.formatTriStateValue('yes', '测'.repeat(5000)).length, 5000);
 
   // 3. 单例自动补标准标题、contact 自动合成 position · contact、语义化可重复标题
   assert.equal(sitesModel.getTitleMeta('cards', 'tacticalBrief', schemaJson).hidden, true);
@@ -804,13 +808,18 @@ test('重点单位九大模块精简、三态单选、合并简介、更名指�
   assert.equal(serializedContact.length, 1);
   assert.equal(serializedContact[0].title, '消控员 · 张三');
 
-  // 4. 一键合并历史 siteOverview 到单位简介 summary + sanitizeSiteProfilePayload 透传 summary
+  // 4. 一键合并历史 siteOverview 到单位简介 summary（含电话/人数/正文）+ sanitizeSiteProfilePayload 透传 summary
   const mergedSummary = sitesModel.buildSiteOverviewMergeSummary('原有简介', [{
+    body: '厂区24小时三班倒运行',
     fields: {
       useAndZones: '化工生产与仓储',
       buildingStructure: '钢混结构',
       siteArea: '12000㎡',
       buildingArea: '8500㎡',
+      dutyPhone: '0571-88881119',
+      totalStaff: '120人',
+      dayStaff: '90人',
+      nightStaff: '30人',
       notes: '东侧为罐区',
     },
     removed: false,
@@ -820,7 +829,12 @@ test('重点单位九大模块精简、三态单选、合并简介、更名指�
   assert.match(mergedSummary, /建筑结构：钢混结构/);
   assert.match(mergedSummary, /占地面积：12000㎡/);
   assert.match(mergedSummary, /建筑面积：8500㎡/);
+  assert.match(mergedSummary, /24h消控\/值班电话：0571-88881119/);
+  assert.match(mergedSummary, /人员总数：120人/);
+  assert.match(mergedSummary, /白班人数：90人/);
+  assert.match(mergedSummary, /夜班人数：30人/);
   assert.match(mergedSummary, /补充说明：东侧为罐区/);
+  assert.match(mergedSummary, /补充正文：厂区24小时三班倒运行/);
 
   const sanitizedProfile = sitesModel.sanitizeSiteProfilePayload({ name: '示例厂', address: '示例路1号', summary: ' 简介内容 ' });
   assert.equal(sanitizedProfile.summary, '简介内容');
@@ -847,6 +861,14 @@ test('重点单位九大模块精简、三态单选、合并简介、更名指�
   assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_PANO_RATIO_INVALID);
   assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_FILE_INVALID);
   assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_PAGE_LIMIT);
+  assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_INTERRUPTED);
+  assert.ok(apiMod.ERROR_MESSAGES.KEY_SITE_LEASE_LOST);
+
+  const editorJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'sites', 'editor.js'), 'utf8');
+  assert.match(editorJs, /maxLength:\s*4997/);
+  assert.match(editorJs, /if\s*\(currentState === opt\.key\)\s*return;/);
+  assert.match(editorJs, /if\s*\(profileUpdated\)\s*\{[^}]*onReloadSite\(site\.id,\s*activeOutline\.id\)/);
+  assert.match(editorJs, /overviewSet\.has\(rec\)\s*\?\s*\{\s*\.\.\.rec,\s*removed:\s*true\s*\}\s*:\s*rec/);
 
   const accessJs = fs.readFileSync(path.join(adminDir, 'js', 'views', 'access', 'index.js'), 'utf8');
   assert.match(accessJs, /key_site_published:/);

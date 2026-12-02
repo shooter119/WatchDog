@@ -22,6 +22,8 @@ export const ERROR_MESSAGES = {
   KEY_SITE_PAGE_LIMIT: '文档页数超过单文件最大页数限制',
   KEY_SITE_CONVERTER_UNAVAILABLE: '服务器文档转换组件暂不可用，请联系运维检查',
   KEY_SITE_PROCESS_FAILED: '附件后台处理失败，请检查文件完整性后重试',
+  KEY_SITE_INTERRUPTED: '附件处理意外中断，请稍后重试',
+  KEY_SITE_LEASE_LOST: '附件处理任务已被其他节点接管，请刷新查看最新状态',
   KEY_SITE_INVALID: '资料字段格式或长度不符合要求，请核对后重试',
   KEY_SITE_EMPTY: '请至少填写一项有效资料后再发布',
   KEY_SITE_INACTIVE: '已停用的重点单位无法发布，请先恢复启用',

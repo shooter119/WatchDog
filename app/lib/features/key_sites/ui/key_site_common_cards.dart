@@ -431,6 +431,7 @@ class _KeySiteSummaryBlockState extends State<KeySiteSummaryBlock> {
           textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: constraints.maxWidth);
         final exceedsThreeLines = painter.didExceedMaxLines;
+        painter.dispose();
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

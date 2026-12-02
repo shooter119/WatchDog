@@ -243,6 +243,9 @@ export function parseTriStateValue(raw) {
   if (['无', '没有', '否', '暂无', '无此设施', '不具备'].includes(s)) {
     return { state: 'no', note: '' };
   }
+  if (/^(?:无|没有|否|暂无|不具备)(?:[（(][\s\S]*[）)]|[：:\s]+[\s\S]+)$/.test(s)) {
+    return { state: 'no', note: '' };
+  }
   if (['有', '是', '具备'].includes(s)) {
     return { state: 'yes', note: '' };
   }
@@ -260,7 +263,7 @@ export function parseTriStateValue(raw) {
 export function formatTriStateValue(state, note = '') {
   if (state === 'no') return '无';
   if (state === 'yes') {
-    const trimmed = String(note ?? '').trim();
+    const trimmed = String(note ?? '').trim().slice(0, 4997);
     return trimmed ? `有（${trimmed}）` : '有';
   }
   return '';
@@ -326,6 +329,10 @@ export function buildSiteOverviewMergeSummary(existingSummary, siteOverviewRecor
     ['buildingStructure', '建筑结构'],
     ['siteArea', '占地面积'],
     ['buildingArea', '建筑面积'],
+    ['dutyPhone', '24h消控/值班电话'],
+    ['totalStaff', '人员总数'],
+    ['dayStaff', '白班人数'],
+    ['nightStaff', '夜班人数'],
     ['notes', '补充说明'],
   ];
 
@@ -337,6 +344,8 @@ export function buildSiteOverviewMergeSummary(existingSummary, siteOverviewRecor
       const val = String(f[key] ?? '').trim();
       if (val) lines.push(`${label}：${val}`);
     }
+    const bodyText = String(rec.body ?? '').trim();
+    if (bodyText) lines.push(`补充正文：${bodyText}`);
     if (lines.length) parts.push(lines.join('\n'));
   }
 
