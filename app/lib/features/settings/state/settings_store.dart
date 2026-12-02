@@ -7,6 +7,7 @@ import '../../../services/alarm_service.dart';
 import '../../../services/foreground_keep_alive.dart';
 import '../../../services/local_asr_service.dart';
 import '../../../services/op_log_service.dart';
+import '../../../services/scba_consumption_calculator.dart';
 import '../../../services/screen_on.dart';
 import '../../../services/settings.dart';
 import '../../../services/storage_service.dart';
@@ -345,6 +346,14 @@ class SettingsStore extends ChangeNotifier {
   void _setSaveState(SettingsSaveState state) { if (!_disposed) { saveState = state; _notify(); } }
   Future<void> _commit(VoidCallback mutate) async { mutate(); _notify(); await autoSave(); }
   Future<void> setCylinderVolL(double v) => _commit(() => cylinderVolL = v);
+  Future<void> applyScbaConsumption(double lpm, {double? cylinderVolL}) =>
+      _commit(() {
+        consumptionText = ScbaConsumptionCalculator.formatLpm(
+          ScbaConsumptionCalculator.clampSafeConsumption(lpm),
+        );
+        if (cylinderVolL != null) this.cylinderVolL = Settings.normalizeCylinderVol(cylinderVolL);
+      });
+  Future<void> resetConsumptionLpm() => applyScbaConsumption(Settings.defaultConsumptionLpm);
   Future<void> setTtsEnabled(bool v) => _commit(() => ttsEnabled = v);
   Future<void> setAlarmSoundEnabled(bool v) => _commit(() => alarmSoundEnabled = v);
   Future<void> setKeepScreenOn(bool v) => _commit(() => keepScreenOn = v);

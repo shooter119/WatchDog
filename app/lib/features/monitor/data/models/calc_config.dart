@@ -1,3 +1,5 @@
+import '../../../../services/scba_consumption_calculator.dart';
+
 class CalcConfig {
   final double cylinderVolL;
   final double fullPressureMpa;
@@ -8,15 +10,19 @@ class CalcConfig {
   CalcConfig({
     required this.cylinderVolL,
     required this.fullPressureMpa,
-    required this.consumptionLpm,
+    required double consumptionLpm,
     required this.warnMin,
     required this.alarmMin,
-  });
+  }) : consumptionLpm = ScbaConsumptionCalculator.clampSafeConsumption(
+         consumptionLpm,
+       );
 
   factory CalcConfig.fromJson(Map<String, dynamic> json) => CalcConfig(
     cylinderVolL: ((json['calc']?['cylinderVolL']) ?? 6.8).toDouble(),
     fullPressureMpa: ((json['calc']?['fullPressureMpa']) ?? 30).toDouble(),
-    consumptionLpm: ((json['calc']?['consumptionLpm']) ?? 80).toDouble(),
+    consumptionLpm: ScbaConsumptionCalculator.clampSafeConsumption(
+      (json['calc']?['consumptionLpm'] as num?)?.toDouble(),
+    ),
     warnMin: ((json['calc']?['warnMin']) ?? 10).toInt(),
     alarmMin: ((json['calc']?['alarmMin']) ?? 5).toInt(),
   );
@@ -30,6 +36,9 @@ class CalcConfig {
   }) =>
       (cylinderVolL ?? this.cylinderVolL) *
       pressureMpa *
-      10 /
-      (consumptionLpm ?? this.consumptionLpm);
+      ScbaConsumptionCalculator.mpaToBarFactor /
+      ScbaConsumptionCalculator.clampSafeConsumption(
+        consumptionLpm ?? this.consumptionLpm,
+        fallback: this.consumptionLpm,
+      );
 }

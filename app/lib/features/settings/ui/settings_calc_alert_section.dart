@@ -2,23 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../../../design_system/design_system.dart';
 import '../../../services/settings.dart';
+import 'scba_consumption_inline_controls.dart';
 import 'settings_widgets.dart';
 
 /// 「计算参数」展开区：气瓶容积、满压、消耗率与提醒/报警阈值。
 class SettingsCalcBody extends StatelessWidget {
   const SettingsCalcBody({
     super.key,
-    required this.cylinderVolL,
-    required this.onCylinderVolChanged,
-    required this.fullPressureController,
-    required this.consumptionController,
-    required this.warnController,
-    required this.alarmController,
-    required this.fullPressureFocus,
-    required this.consumptionFocus,
-    required this.warnFocus,
-    required this.alarmFocus,
-    required this.onThresholdTextChanged,
+    required this.cylinderVolL, required this.onCylinderVolChanged,
+    required this.fullPressureController, required this.consumptionController,
+    required this.warnController, required this.alarmController,
+    required this.fullPressureFocus, required this.consumptionFocus,
+    required this.warnFocus, required this.alarmFocus,
+    required this.onThresholdTextChanged, this.onConsumptionTextChanged,
+    this.onOpenScbaCalculator, this.onApplyMinSafeConsumption, this.onResetConsumption,
   });
 
   final double cylinderVolL;
@@ -27,6 +24,8 @@ class SettingsCalcBody extends StatelessWidget {
   final TextEditingController warnController, alarmController;
   final FocusNode fullPressureFocus, consumptionFocus, warnFocus, alarmFocus;
   final VoidCallback onThresholdTextChanged;
+  final VoidCallback? onConsumptionTextChanged, onOpenScbaCalculator;
+  final VoidCallback? onApplyMinSafeConsumption, onResetConsumption;
 
   @override
   Widget build(BuildContext context) {
@@ -90,12 +89,18 @@ class SettingsCalcBody extends StatelessWidget {
         ),
         _field(
           context,
-          controller: consumptionController,
-          focusNode: consumptionFocus,
-          label: '消耗率',
-          hint: '80 L/min',
+          controller: consumptionController, focusNode: consumptionFocus,
+          label: '消耗率', hint: '40–120 L/min（默认 80）',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => onConsumptionTextChanged?.call(),
         ),
+        if (onOpenScbaCalculator != null)
+          ScbaConsumptionInlineControls(
+            consumptionText: consumptionController.text,
+            onOpenCalculator: onOpenScbaCalculator!,
+            onApplyMinSafe: onApplyMinSafeConsumption ?? () {},
+            onResetDefault: onResetConsumption ?? () {},
+          ),
         const SettingsGroupLabel('提醒阈值'),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
