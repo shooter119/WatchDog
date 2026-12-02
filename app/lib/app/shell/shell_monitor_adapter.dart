@@ -69,6 +69,7 @@ class ShellMonitorAdapter {
   Widget buildMonitorPage(
     BuildContext context, {
     required VoidCallback onGoVoice,
+    VoidCallback? onOpenConsumptionSettings,
   }) {
     return MonitorPage(
       monitorStore: monitorStore,
@@ -79,6 +80,7 @@ class ShellMonitorAdapter {
       onRefresh: controller.refreshNow,
       onGoVoice: onGoVoice,
       onRequestIncidentSelection: controller.requestIncidentSelection,
+      onOpenConsumptionSettings: onOpenConsumptionSettings,
     );
   }
 

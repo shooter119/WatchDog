@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'scba_consumption_calculator.dart';
 import 'secure_store.dart';
 
 class Settings {
@@ -19,7 +20,12 @@ class Settings {
   static const allowedCylinderVolumes = [6.8, 9.0];
   static const maxCylinderVolL = 9.0;
   static const maxFullPressureMpa = 40.0;
-  static const maxConsumptionLpm = 300.0;
+  static const defaultConsumptionLpm =
+      ScbaConsumptionCalculator.defaultConsumptionLpm;
+  static const minConsumptionLpm =
+      ScbaConsumptionCalculator.minSafeConsumptionLpm;
+  static const maxConsumptionLpm =
+      ScbaConsumptionCalculator.maxSafeConsumptionLpm;
   static const maxThresholdMin = 1440;
 
   static bool isAllowedCylinderVol(double v) =>
@@ -204,7 +210,9 @@ class Settings {
     return {
       'cylinder_vol_l': sp.getDouble(_kVolume) ?? 6.8,
       'full_pressure_mpa': sp.getDouble(_kFullPressure) ?? 30,
-      'consumption_lpm': sp.getDouble(_kConsumption) ?? 80,
+      'consumption_lpm': ScbaConsumptionCalculator.clampSafeConsumption(
+        sp.getDouble(_kConsumption),
+      ),
       'warn_min': sp.getInt(_kWarn) ?? 10,
       'alarm_min': sp.getInt(_kAlarm) ?? 5,
       'tts_enabled': sp.getBool(_kTts) ?? true,
@@ -233,8 +241,11 @@ class Settings {
       await sp.setDouble(_kFullPressure, full.toDouble());
     }
     final cons = numOf('consumption_lpm');
-    if (cons != null && cons > 0 && cons <= maxConsumptionLpm) {
-      await sp.setDouble(_kConsumption, cons.toDouble());
+    if (cons != null && cons.isFinite && cons > 0) {
+      await sp.setDouble(
+        _kConsumption,
+        ScbaConsumptionCalculator.clampSafeConsumption(cons.toDouble()),
+      );
     }
     final currentWarn = sp.getInt(_kWarn) ?? 10;
     final currentAlarm = sp.getInt(_kAlarm) ?? 5;
@@ -542,13 +553,22 @@ class Settings {
     await sp.setDouble(_kFullPressure, v);
   }
 
-  static Future<double> get consumptionLpm async =>
-      (await SharedPreferences.getInstance()).getDouble(_kConsumption) ?? 80;
+  static Future<double> get consumptionLpm async {
+    final stored = (await SharedPreferences.getInstance()).getDouble(
+      _kConsumption,
+    );
+    return ScbaConsumptionCalculator.clampSafeConsumption(stored);
+  }
 
   static Future<void> setConsumptionLpm(double v) async {
     validateCalculationParameters(consumptionLpm: v);
     final sp = await SharedPreferences.getInstance();
-    await sp.setDouble(_kConsumption, v);
+    await sp.setDouble(_kConsumption, ScbaConsumptionCalculator.round1(v));
+  }
+
+  static Future<void> resetConsumptionLpm() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setDouble(_kConsumption, defaultConsumptionLpm);
   }
 
   static Future<int> get warnMin async =>
@@ -588,9 +608,13 @@ class Settings {
     }
     if (consumptionLpm != null &&
         (!consumptionLpm.isFinite ||
-            consumptionLpm <= 0 ||
+            consumptionLpm < minConsumptionLpm ||
             consumptionLpm > maxConsumptionLpm)) {
-      throw ArgumentError('消耗率必须在 0 到 $maxConsumptionLpm L/min 之间');
+      throw ArgumentError(
+        '消耗率必须在 ${ScbaConsumptionCalculator.formatLpm(minConsumptionLpm)} '
+        '到 ${ScbaConsumptionCalculator.formatLpm(maxConsumptionLpm)} L/min 之间'
+        '（低于 ${ScbaConsumptionCalculator.formatLpm(minConsumptionLpm)} L/min 存在撤离安全风险）',
+      );
     }
   }
 

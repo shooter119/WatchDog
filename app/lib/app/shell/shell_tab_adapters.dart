@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../features/settings/ui/scba_consumption_sheet.dart';
 import '../../features/video/ui/video_playback_surface.dart';
 import '../../services/video_playback_session.dart';
 import '../../state/app_controller.dart';
@@ -112,6 +113,22 @@ class ShellTabAdapters {
     return monitorAdapter.buildMonitorPage(
       context,
       onGoVoice: () => onSelectTab(ShellVoiceBridge.commandTabIndex),
+      onOpenConsumptionSettings: () => unawaited(_openConsumptionSheet(context)),
+    );
+  }
+
+  Future<void> _openConsumptionSheet(BuildContext context) async {
+    final cfg = controller.calcConfig;
+    await showScbaConsumptionSheet(
+      context,
+      currentConsumptionLpm: cfg.consumptionLpm,
+      cylinderVolL: cfg.cylinderVolL,
+      fullPressureMpa: cfg.fullPressureMpa,
+      onSave: (double lpm, double vol) =>
+          profileHubAssembly.settingsStore.applyScbaConsumption(
+            lpm,
+            cylinderVolL: vol,
+          ),
     );
   }
 

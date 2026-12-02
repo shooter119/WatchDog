@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_version.dart';
 import '../../../design_system/design_system.dart';
+import '../../../services/scba_consumption_calculator.dart';
+import '../../../services/settings.dart';
 import '../state/settings_store.dart';
 import 'about_page.dart';
 import 'component_gallery_page.dart';
 import 'op_log_page.dart';
 import 'profile_identity_hero.dart';
+import 'scba_consumption_sheet.dart';
 import 'settings_appearance_section.dart';
 import 'settings_calc_alert_section.dart';
 import 'settings_server_update_section.dart';
@@ -84,6 +87,9 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
     if (widget.store.loaded && !_syncedLoadedInputs) {
       _syncedLoadedInputs = true;
       _pullInputs();
+    } else if (!_consumptionFocus.hasFocus &&
+        _consumption.text != widget.store.consumptionText) {
+      _consumption.text = widget.store.consumptionText;
     }
     setState(() {});
   }
@@ -98,26 +104,16 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
   }
 
   void _syncDrafts({bool notify = false}) => widget.store.updateDraftInputs(
-    serverUrl: _server.text,
-    fullPressureText: _full.text,
-    consumptionText: _consumption.text,
-    warnText: _warn.text,
-    alarmText: _alarm.text,
-    notify: notify,
+    serverUrl: _server.text, fullPressureText: _full.text, consumptionText: _consumption.text,
+    warnText: _warn.text, alarmText: _alarm.text, notify: notify,
   );
 
   @override
   void dispose() {
     widget.store.removeListener(_onStoreChanged);
     _scrollController.dispose();
-    _server.dispose();
-    _full.dispose();
-    _consumption.dispose();
-    _warn.dispose();
-    _alarm.dispose();
-    for (final node in _focusNodes) {
-      node.dispose();
-    }
+    for (final c in <TextEditingController>[_server, _full, _consumption, _warn, _alarm]) { c.dispose(); }
+    for (final node in _focusNodes) { node.dispose(); }
     super.dispose();
   }
 
@@ -196,6 +192,29 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
       if (open) await widget.store.openStorageSettings();
     }
     return outcome.ok;
+  }
+
+  Future<void> _openScbaCalculator() async {
+    final s = widget.store;
+    final current = await Settings.consumptionLpm;
+    final volL = await Settings.cylinderVolL;
+    final fullP = await Settings.fullPressureMpa;
+    if (!mounted) return;
+    await showScbaConsumptionSheet(
+      context,
+      currentConsumptionLpm: current, cylinderVolL: volL, fullPressureMpa: fullP > 0 ? fullP : 30.0,
+      onSave: (lpm, vol) async {
+        await s.applyScbaConsumption(lpm, cylinderVolL: vol);
+        if (mounted) _consumption.text = s.consumptionText;
+      },
+    );
+  }
+
+  Future<void> _applyQuickConsumption(double lpm) async {
+    try {
+      await widget.store.applyScbaConsumption(lpm);
+      if (mounted) _consumption.text = widget.store.consumptionText;
+    } catch (_) {}
   }
 
   void _open(Future<void> Function(BuildContext)? custom, Widget fallback) {
@@ -327,19 +346,16 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
                 onToggle: () => setState(() => _calcExpanded = !_calcExpanded),
                 child: SettingsCalcBody(
                   cylinderVolL: store.cylinderVolL,
-                  onCylinderVolChanged: (v) {
-                    _syncDrafts();
-                    unawaited(store.setCylinderVolL(v));
-                  },
-                  fullPressureController: _full,
-                  consumptionController: _consumption,
-                  warnController: _warn,
-                  alarmController: _alarm,
-                  fullPressureFocus: _fullFocus,
-                  consumptionFocus: _consumptionFocus,
-                  warnFocus: _warnFocus,
-                  alarmFocus: _alarmFocus,
+                  onCylinderVolChanged: (v) { _syncDrafts(); unawaited(store.setCylinderVolL(v)); },
+                  fullPressureController: _full, consumptionController: _consumption,
+                  warnController: _warn, alarmController: _alarm,
+                  fullPressureFocus: _fullFocus, consumptionFocus: _consumptionFocus,
+                  warnFocus: _warnFocus, alarmFocus: _alarmFocus,
                   onThresholdTextChanged: () => _syncDrafts(notify: true),
+                  onConsumptionTextChanged: () => _syncDrafts(notify: true),
+                  onOpenScbaCalculator: () => unawaited(_openScbaCalculator()),
+                  onApplyMinSafeConsumption: () => unawaited(_applyQuickConsumption(ScbaConsumptionCalculator.minSafeConsumptionLpm)),
+                  onResetConsumption: () => unawaited(_applyQuickConsumption(ScbaConsumptionCalculator.defaultConsumptionLpm)),
                 ),
               ),
               SettingsExpandRow(
@@ -449,30 +465,21 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
     final conn = widget.store.connection;
     final Widget? pill = conn.isGuest
         ? Semantics(
-            button: true,
-            label: '单机模式，点击查看服务连接',
+            button: true, label: '单机模式，点击查看服务连接',
             child: InkWell(
-              key: const Key('profile-connection-pill'),
-              borderRadius: DsRadius.borderPill,
+              key: const Key('profile-connection-pill'), borderRadius: DsRadius.borderPill,
               onTap: _inspectServerConnection,
-              child: const StatusPill(
-                status: DsStatus.neutral,
-                icon: DsIcons.user,
-                label: '单机模式',
-              ),
+              child: const StatusPill(status: DsStatus.neutral, icon: DsIcons.user, label: '单机模式'),
             ),
           )
         : (conn.syncing || conn.connectionLost || conn.syncError != null)
         ? ConnectionPill(
             key: const Key('profile-connection-pill'),
-            state: conn.syncing
-                ? DsConnectionState.reconnecting
-                : DsConnectionState.offline,
+            state: conn.syncing ? DsConnectionState.reconnecting : DsConnectionState.offline,
             pendingCount: conn.pendingOfflineCount,
             onTap: () => unawaited(_handleConnectionTap()),
           )
         : null;
-
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
@@ -485,10 +492,7 @@ class _ProfileHubPageState extends State<ProfileHubPage> {
             ],
           ),
         ),
-        if (pill != null) ...<Widget>[
-          const SizedBox(width: DsSpacing.sm),
-          pill,
-        ],
+        if (pill != null) ...<Widget>[const SizedBox(width: DsSpacing.sm), pill],
       ],
     );
   }

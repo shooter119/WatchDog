@@ -29,6 +29,7 @@ class MonitorPage extends StatefulWidget {
     this.onRefresh,
     this.onGoVoice,
     this.onRequestIncidentSelection,
+    this.onOpenConsumptionSettings,
     this.nowMs,
   });
 
@@ -40,6 +41,7 @@ class MonitorPage extends StatefulWidget {
   final Future<void> Function()? onRefresh;
   final VoidCallback? onGoVoice;
   final VoidCallback? onRequestIncidentSelection;
+  final VoidCallback? onOpenConsumptionSettings;
   final int Function()? nowMs;
 
   @override
@@ -263,6 +265,17 @@ class _MonitorPageState extends State<MonitorPage> {
           ),
           const SizedBox(width: DsSpacing.xs),
         ],
+        if (widget.onOpenConsumptionSettings != null)
+          IconButton(
+            key: const Key('monitor-consumption-btn'),
+            tooltip: '空呼耗气量设置',
+            onPressed: widget.onOpenConsumptionSettings,
+            icon: Icon(DsIcons.gasMeter, color: colors.textPrimary),
+            constraints: const BoxConstraints(
+              minWidth: DsSizes.touchTarget,
+              minHeight: DsSizes.touchTarget,
+            ),
+          ),
         IconButton(
           key: const Key('monitor-stats-btn'),
           tooltip: '数据统计',
