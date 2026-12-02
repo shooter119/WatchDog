@@ -120,14 +120,14 @@ class WatchdogHeadingTracker(
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 if (usingRotationVector || event.values.size < 3) return
-                lowPassCopy(event.values, accelValues, hasAccel)
+                if (!lowPassCopy(event.values, accelValues, hasAccel)) return
                 hasAccel = true
                 if (!hasMag) return
                 SensorManager.getRotationMatrix(rotationMatrix, null, accelValues, magValues)
             }
             Sensor.TYPE_MAGNETIC_FIELD -> {
                 if (usingRotationVector || event.values.size < 3) return
-                lowPassCopy(event.values, magValues, hasMag)
+                if (!lowPassCopy(event.values, magValues, hasMag)) return
                 hasMag = true
                 if (!hasAccel) return
                 SensorManager.getRotationMatrix(rotationMatrix, null, accelValues, magValues)
@@ -149,21 +149,7 @@ class WatchdogHeadingTracker(
     private fun computeAzimuthDegrees(rotMatrix: FloatArray): Double? {
         uprightMode = HeadingSmoother.resolveUprightMode(rotMatrix[8], uprightMode)
         val rotation = currentDisplayRotation()
-        val (axisX, axisY) = if (uprightMode) {
-            when (rotation) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_Z
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
-                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_MINUS_Z
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_MINUS_Z
-            }
-        } else {
-            when (rotation) {
-                Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
-                Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
-                Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Y to SensorManager.AXIS_X
-                else -> SensorManager.AXIS_X to SensorManager.AXIS_Y
-            }
-        }
+        val (axisX, axisY) = HeadingSmoother.remappedAxes(rotation, uprightMode)
 
         val targetMatrix = if (axisX == SensorManager.AXIS_X && axisY == SensorManager.AXIS_Y) {
             rotMatrix
@@ -191,20 +177,21 @@ class WatchdogHeadingTracker(
         }.getOrDefault(Surface.ROTATION_0)
     }
 
-    private fun lowPassCopy(input: FloatArray, output: FloatArray, initialized: Boolean) {
+    private fun lowPassCopy(input: FloatArray, output: FloatArray, initialized: Boolean): Boolean {
+        val x = input[0]
+        val y = input[1]
+        val z = input[2]
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return false
         if (!initialized) {
-            output[0] = input[0]
-            output[1] = input[1]
-            output[2] = input[2]
-            return
+            output[0] = x
+            output[1] = y
+            output[2] = z
+            return true
         }
-        constAlphaFilter(input, output)
-    }
-
-    private fun constAlphaFilter(input: FloatArray, output: FloatArray) {
         val alpha = 0.25f
-        output[0] += alpha * (input[0] - output[0])
-        output[1] += alpha * (input[1] - output[1])
-        output[2] += alpha * (input[2] - output[2])
+        output[0] += alpha * (x - output[0])
+        output[1] += alpha * (y - output[1])
+        output[2] += alpha * (z - output[2])
+        return true
     }
 }

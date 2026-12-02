@@ -6,6 +6,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class HeadingSmootherTest {
 
@@ -125,5 +128,121 @@ class HeadingSmootherTest {
         assertFalse(HeadingSmoother.resolveUprightMode(0.60f, wasUpright = true))
         // Non-finite preserves previous state
         assertTrue(HeadingSmoother.resolveUprightMode(Float.NaN, wasUpright = true))
+    }
+
+    @Test
+    fun `full 32-case matrix of flat and upright across all 4 rotations and 4 cardinal headings`() {
+        val rotations = listOf(
+            HeadingSmoother.ROTATION_0,
+            HeadingSmoother.ROTATION_90,
+            HeadingSmoother.ROTATION_180,
+            HeadingSmoother.ROTATION_270,
+        )
+        val headings = listOf(0.0, 90.0, 180.0, 270.0)
+        val modes = listOf(
+            false to 0.0,   // flat (0° tilt, R[8] = 1.0)
+            true to 90.0,   // upright (90° tilt, R[8] = 0.0)
+        )
+
+        for ((upright, tiltDeg) in modes) {
+            for (rotation in rotations) {
+                for (expectedHeading in headings) {
+                    val rotMatrix = buildPhysicalRotationMatrix(
+                        headingDeg = expectedHeading,
+                        tiltDeg = tiltDeg,
+                        displayRotation = rotation,
+                    )
+                    val computed = HeadingSmoother.computeAzimuthDegrees(
+                        rotMatrix = rotMatrix,
+                        displayRotation = rotation,
+                        uprightMode = upright,
+                    )
+                    assertNotNull(computed)
+                    val err = abs(HeadingSmoother.shortestAngleDelta(expectedHeading, computed!!))
+                    assertTrue(
+                        "Mismatch for upright=$upright, rotation=$rotation, expected=$expectedHeading, actual=$computed (err=$err)",
+                        err < 1e-3,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `tilting continuously from flat to past-vertical upright never flips 180 degrees`() {
+        val rotations = listOf(
+            HeadingSmoother.ROTATION_0,
+            HeadingSmoother.ROTATION_90,
+            HeadingSmoother.ROTATION_180,
+            HeadingSmoother.ROTATION_270,
+        )
+        val testHeadings = listOf(0.0, 45.0, 135.0, 225.0, 315.0)
+        val tilts = listOf(0.0, 30.0, 55.0, 65.0, 75.0, 90.0, 105.0)
+
+        for (rotation in rotations) {
+            for (expectedHeading in testHeadings) {
+                var uprightMode = false
+                for (tiltDeg in tilts) {
+                    val rotMatrix = buildPhysicalRotationMatrix(
+                        headingDeg = expectedHeading,
+                        tiltDeg = tiltDeg,
+                        displayRotation = rotation,
+                    )
+                    uprightMode = HeadingSmoother.resolveUprightMode(rotMatrix[8], uprightMode)
+                    val computed = HeadingSmoother.computeAzimuthDegrees(
+                        rotMatrix = rotMatrix,
+                        displayRotation = rotation,
+                        uprightMode = uprightMode,
+                    )!!
+                    val err = abs(HeadingSmoother.shortestAngleDelta(expectedHeading, computed))
+                    assertTrue(
+                        "Flip/drift at rotation=$rotation, heading=$expectedHeading, tilt=$tiltDeg, upright=$uprightMode -> $computed",
+                        err < 1e-3,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 构造严格满足物理刚体几何的 3x3 设备->世界旋转矩阵（行主序）：
+     * 世界系 X=东、Y=北、Z=天；用户面向 [headingDeg]（顺时针自正北），屏幕自平放向用户抬起 [tiltDeg]。
+     */
+    private fun buildPhysicalRotationMatrix(
+        headingDeg: Double,
+        tiltDeg: Double,
+        displayRotation: Int,
+    ): FloatArray {
+        val yaw = Math.toRadians(headingDeg)
+        val tilt = Math.toRadians(tiltDeg)
+
+        fun rotateYaw(v: DoubleArray): DoubleArray {
+            val c = cos(yaw)
+            val s = sin(yaw)
+            return doubleArrayOf(
+                v[0] * c + v[1] * s,
+                -v[0] * s + v[1] * c,
+                v[2],
+            )
+        }
+
+        val screenRight = rotateYaw(doubleArrayOf(1.0, 0.0, 0.0))
+        val screenUp = rotateYaw(doubleArrayOf(0.0, cos(tilt), sin(tilt)))
+        val screenOut = rotateYaw(doubleArrayOf(0.0, -sin(tilt), cos(tilt)))
+
+        fun neg(v: DoubleArray) = doubleArrayOf(-v[0], -v[1], -v[2])
+
+        val (devX, devY, devZ) = when (displayRotation) {
+            HeadingSmoother.ROTATION_90 -> Triple(screenUp, neg(screenRight), screenOut)
+            HeadingSmoother.ROTATION_180 -> Triple(neg(screenRight), neg(screenUp), screenOut)
+            HeadingSmoother.ROTATION_270 -> Triple(neg(screenUp), screenRight, screenOut)
+            else -> Triple(screenRight, screenUp, screenOut)
+        }
+
+        return floatArrayOf(
+            devX[0].toFloat(), devY[0].toFloat(), devZ[0].toFloat(),
+            devX[1].toFloat(), devY[1].toFloat(), devZ[1].toFloat(),
+            devX[2].toFloat(), devY[2].toFloat(), devZ[2].toFloat(),
+        )
     }
 }

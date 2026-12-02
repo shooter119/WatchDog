@@ -120,6 +120,20 @@ class _WaterSourcesMapSurfaceState extends State<WaterSourcesMapSurface> {
     super.dispose();
   }
 
+  Future<void> _safeInvoke(
+    MethodChannel channel,
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    try {
+      await channel.invokeMethod<void>(method, args);
+    } on PlatformException {
+      // PlatformView 销毁瞬间可能返回 disposed，静默忽略避免未捕获异常
+    } on MissingPluginException {
+      // 测试或平台通道已注销时静默降级
+    }
+  }
+
   void _onPlatformViewCreated(int viewId) {
     final channel = MethodChannel('watchdog/amap_view_$viewId');
     _channel = channel;
@@ -141,16 +155,13 @@ class _WaterSourcesMapSurfaceState extends State<WaterSourcesMapSurface> {
     });
 
     widget.surfaceController.attach(
-      onLoadHtml: (baseUrl, html) => channel.invokeMethod<void>('loadHtml', {
+      onLoadHtml: (baseUrl, html) => _safeInvoke(channel, 'loadHtml', {
         'baseUrl': baseUrl,
         'html': html,
       }),
-      onEvalJs: (script) =>
-          channel.invokeMethod<void>('evalJs', {'script': script}),
-      onSetHeadingEnabled: (enabled) => channel.invokeMethod<void>(
-        'setHeadingEnabled',
-        {'enabled': enabled},
-      ),
+      onEvalJs: (script) => _safeInvoke(channel, 'evalJs', {'script': script}),
+      onSetHeadingEnabled: (enabled) =>
+          _safeInvoke(channel, 'setHeadingEnabled', {'enabled': enabled}),
     );
     widget.onReady();
   }
