@@ -1460,7 +1460,17 @@ async function getIncidentForce(id) {
 
 async function upsertIncidentForce(args = {}) {
   return db.transaction(async () => {
-    const { id, incidentId, stationId, unitStationId, stationName, expectedVersion = null, updateOnly = false } = args;
+    const {
+      id,
+      incidentId,
+      stationId,
+      unitStationId,
+      stationName,
+      deploymentStatus,
+      informationSource,
+      expectedVersion = null,
+      updateOnly = false,
+    } = args;
     const cleanName = String(stationName || '').trim();
     if (!cleanName || cleanName.length > 80) throw forceError('消防站名称须为1至80字');
     const byId = id ? await getIncidentForce(id) : null;
@@ -1480,19 +1490,28 @@ async function upsertIncidentForce(args = {}) {
     }
     const fields = forceFields(args, current);
     if (current) {
-      const result = await db.update('incident_forces', { id: current.id, incident_id: incidentId, version: current.version }, {
+      const patch = {
         station_id: stationId === undefined ? current.station_id : stationId,
-        station_name: cleanName, unit_station_id: unitStationId === undefined ? current.unit_station_id : unitStationId, ...fields,
-        updated_at: Date.now(), version: Number(current.version) + 1,
-      });
+        station_name: cleanName,
+        unit_station_id: unitStationId === undefined ? current.unit_station_id : unitStationId,
+        ...fields,
+        updated_at: Date.now(),
+        version: Number(current.version) + 1,
+      };
+      if (deploymentStatus !== undefined) patch.deployment_status = deploymentStatus;
+      if (informationSource !== undefined) patch.information_source = informationSource;
+      const result = await db.update('incident_forces', { id: current.id, incident_id: incidentId, version: current.version }, patch);
       if (result.rows.length === 0) throw forceError('参战力量已被其他用户修改，请刷新后重试', 'VERSION_CONFLICT', 409);
       return result.rows[0];
     }
     const now = Date.now();
-    return insertOne('incident_forces', {
+    const record = {
       id: id || randomUUID(), incident_id: incidentId, station_id: stationId ?? null,
       station_name: cleanName, unit_station_id: unitStationId ?? null, ...fields, created_at: now, updated_at: now, version: 1,
-    });
+    };
+    if (deploymentStatus !== undefined) record.deployment_status = deploymentStatus;
+    if (informationSource !== undefined) record.information_source = informationSource;
+    return insertOne('incident_forces', record);
   });
 }
 

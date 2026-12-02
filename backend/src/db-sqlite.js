@@ -345,6 +345,9 @@ if (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '
 for (const column of ['vehicle_count_known', 'personnel_count_known']) {
   if (!hasColumn('incident_forces', column)) db.exec(`ALTER TABLE incident_forces ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 1 CHECK(${column} IN (0, 1))`);
 }
+for (const column of ['deployment_status', 'information_source']) {
+  if (!hasColumn('incident_forces', column)) db.exec(`ALTER TABLE incident_forces ADD COLUMN ${column} TEXT`);
+}
 
 // 动态耗气率迁移：entries 增加实测耗气率列（可空，无采样时为 null）
 if (!hasColumn('entries', 'consumption_actual_lpm')) {
@@ -1487,7 +1490,16 @@ function getIncidentForce(id) {
 
 function upsertIncidentForce(args = {}) {
   return transaction(() => {
-    const { id, incidentId, stationId, stationName, expectedVersion = null, updateOnly = false } = args;
+    const {
+      id,
+      incidentId,
+      stationId,
+      stationName,
+      deploymentStatus,
+      informationSource,
+      expectedVersion = null,
+      updateOnly = false,
+    } = args;
     const cleanName = String(stationName || '').trim();
     if (!cleanName || cleanName.length > 80) throw forceError('消防站名称须为1至80字');
     const byId = id ? getIncidentForce(id) : null;
@@ -1498,16 +1510,19 @@ function upsertIncidentForce(args = {}) {
     const current = byId || sameName;
     if (current && expectedVersion != null && Number(expectedVersion) !== current.version) throw forceError('该消防站的参战力量已被其他用户修改，请刷新后重试', 'VERSION_CONFLICT', 409);
     const fields = forceFields(args, current);
+    const nextDeploymentStatus = deploymentStatus === undefined ? (current?.deployment_status ?? null) : deploymentStatus;
+    const nextInformationSource = informationSource === undefined ? (current?.information_source ?? null) : informationSource;
     const values = [stationId === undefined ? current?.station_id ?? null : stationId, cleanName,
-      fields.vehicle_count, Number(fields.vehicle_count_known), fields.personnel_count, Number(fields.personnel_count_known), Date.now()];
+      fields.vehicle_count, Number(fields.vehicle_count_known), fields.personnel_count, Number(fields.personnel_count_known),
+      nextDeploymentStatus, nextInformationSource, Date.now()];
     if (current) {
-      const result = db.prepare('UPDATE incident_forces SET station_id = ?, station_name = ?, vehicle_count = ?, vehicle_count_known = ?, personnel_count = ?, personnel_count_known = ?, updated_at = ?, version = version + 1 WHERE id = ? AND incident_id = ? AND version = ?')
+      const result = db.prepare('UPDATE incident_forces SET station_id = ?, station_name = ?, vehicle_count = ?, vehicle_count_known = ?, personnel_count = ?, personnel_count_known = ?, deployment_status = ?, information_source = ?, updated_at = ?, version = version + 1 WHERE id = ? AND incident_id = ? AND version = ?')
         .run(...values, current.id, incidentId, current.version);
       if (!result.changes) throw forceError('参战力量已被其他用户修改，请刷新后重试', 'VERSION_CONFLICT', 409);
       return getIncidentForce(current.id);
     }
     const forceId = id || randomUUID();
-    db.prepare('INSERT INTO incident_forces (station_id, station_name, vehicle_count, vehicle_count_known, personnel_count, personnel_count_known, updated_at, id, incident_id, created_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')
+    db.prepare('INSERT INTO incident_forces (station_id, station_name, vehicle_count, vehicle_count_known, personnel_count, personnel_count_known, deployment_status, information_source, updated_at, id, incident_id, created_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)')
       .run(...values, forceId, incidentId, Date.now());
     return getIncidentForce(forceId);
   });
